@@ -41,6 +41,7 @@ around each of them, and the time from the end of every frame to the first chip 
          frame; snr = signal / noise in the 2 MHz channel, dB (= the ratio over the full 20 MHz band + 10 dB).
          Such frames do not move the AGC: with flags=32 they are received by the 20 Msps reader, not by an
          aligned capture. Front-end comparison: flags=0 against flags=4 (rcp_t.flags bit 2)
+ maxlost exit with status 1 if more frames than this were lost, or if the ACKs are missing or late (for CI)
  dump=f  write 30 ms of the air (20 Msps words) to f and exit (for host20)
 The numbers at the end: frames received / lost, engine (re)starts, reads of an engine-owned bank, engine words
 that fell into a CPU-owned bank, counters of rcp_t, ACK timing.
@@ -646,3 +647,7 @@ print("  simulated %.1f ms, %.0f M instructions, %.2f cycles per instruction" % 
 if "json" in kw:
     json.dump(dict(frames=[dict(i=f["i"], n0=f["n0"], n1=f["n1"], got=f["got"], ack=f["ack"], len=len(f["psdu"])) for f in frames],
                    stat=stat, dbg=dbg, starts=E.starts, viol_r=E.viol_r, viol_w=E.viol_w), open(kw["json"], "w"))
+if "maxlost" in kw:
+    late = sum(1 for a in acks if a > 192 + 320)
+    if len(lost) > int(kw["maxlost"]) or late or not acks:
+        sys.exit("FAILED: %d frames lost (allowed %s), %d ACKs, %d of them late" % (len(lost), kw["maxlost"], len(acks), late))

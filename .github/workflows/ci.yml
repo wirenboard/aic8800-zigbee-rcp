@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Debian 13 has GCC 14.2, the compiler of the stub that was tested on hardware
+    container: debian:trixie
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git make gcc libc6-dev \
+            gcc-arm-none-eabi binutils-arm-none-eabi python3 python3-numpy python3-unicorn python3-cryptography
+      - uses: actions/checkout@v7
+      - name: Build the firmware
+        run: make -C firmware
+      - name: Build the experimental layout
+        run: make -C firmware LAYOUT=big O=build-big
+      - name: Two simulated radios
+        run: python3 tests/air_selftest.py
+      - name: Firmware on an emulated Cortex-M4
+        run: python3 tests/emu_rcp.py n=40 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away=0.05 period=14 maxlost=0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: |
+            firmware/build/stub.bin
+            firmware/build/stub.elf
+            firmware/build/stub.base
+            firmware/build/offs.json
+            firmware/build/layout.json

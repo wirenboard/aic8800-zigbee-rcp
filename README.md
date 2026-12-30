@@ -1,5 +1,7 @@
 # Zigbee on a Wi-Fi dongle
 
+[![CI](https://github.com/wirenboard/aic8800-zigbee-rcp/actions/workflows/ci.yml/badge.svg)](https://github.com/wirenboard/aic8800-zigbee-rcp/actions/workflows/ci.yml)
+
 **Turn a USB Wi-Fi stick with the AIC8800D80 chip into a working Zigbee coordinator radio. No soldering, no extra chip.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
