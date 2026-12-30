@@ -5,10 +5,10 @@
 The sync search takes every fourth sample of a 20 MHz wide recording, so everything 5 and 10 MHz away folds onto the
 channel. We lose more sensitivity here than anywhere else.
 
-The mean of four samples has its zeros at 5 and 10 MHz. On recorded air it gained 9–12 dB for signals below the noise, and a
-filter matched to the chip pulse up to 3 dB more. Both are in the code (`rcpd.py --wmf`), but on the chip they made
-reception worse: filtering takes 4.4 µs of every 12.8 µs, and with many false hits the reader falls behind. `zb_fe()` needs an
-assembly version.
+The mean of four samples has its zeros at 5 and 10 MHz; the [spectra](how-it-works.md#capture-bandwidth) show what it does
+to a neighbour. On recorded air it gained 9–12 dB for signals below the noise, and a filter matched to the chip pulse up
+to 3 dB more. Both are in the code (`rcpd.py --wmf`), but on the chip they made reception worse: filtering takes 4.4 µs of
+every 12.8 µs, and with many false hits the reader falls behind. `zb_fe()` needs an assembly version.
 
 There also seem to be two hardware notch filters in the receive path. We couldn't get them to do anything.
 
