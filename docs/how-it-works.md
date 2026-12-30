@@ -70,8 +70,7 @@ filter anywhere before them, analogue or digital. We record about 20 MHz of spec
 
 This is the main reason why the sensitivity is poor, and it costs twice. All Wi-Fi within those 20 MHz ends up in the
 samples: with nobody transmitting, only 5–6 % of the noise power in a 20 Msps recording lies within 1.25 MHz of the
-channel centre. And the
-AGC, which sits in the same wide path, turns the gain down for a neighbour just as it does for our signal. In the test
+channel centre. And the AGC, which sits in the same wide path, turns the gain down for a neighbour just as it does for our signal. In the test
 above the gain index went from 13–15 to 5–7 in all three cases.
 
 A filter has to run in software, and at 20 Msps a 240 MHz core has 12 cycles per sample. The sync search still takes every

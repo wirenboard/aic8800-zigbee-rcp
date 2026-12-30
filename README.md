@@ -8,10 +8,10 @@ Zigbee radio firmware for USB Wi-Fi sticks with the AICSemi AIC8800D80.
 The chip can't do 802.15.4. But it has a debug recorder that dumps raw I/Q from the Wi-Fi receiver into RAM, and a
 test-tone generator whose frequency can be changed on the fly. So we receive with the first and transmit with the second:
 a Zigbee signal is a tone that hops 500 kHz up or down, and the firmware rewrites the tone's frequency two million times
-a second.
-The demodulator and the time-critical part of the MAC run on the Wi-Fi core, a Cortex-M4.
+a second. The demodulator and the time-critical part of the MAC run on the Wi-Fi core, a Cortex-M4.
 
-To the host it is a Spinel RCP, a radio co-processor as OpenThread defines it, on a TCP port. We use it with [zigbee2mqtt](https://www.zigbee2mqtt.io/) and
+To the host it is a Spinel RCP (OpenThread's radio co-processor protocol) on a TCP port. We use it with
+[zigbee2mqtt](https://www.zigbee2mqtt.io/) and
 [zigbee-on-host](https://github.com/Nerivec/zigbee-on-host). While it runs, the stick does no Wi-Fi or Bluetooth.
 
 ![Architecture](docs/architecture.svg)
