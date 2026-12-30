@@ -92,7 +92,18 @@ python3 tests/emu_rcp.py n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away
 | [`firmware/`](firmware) | the code on the chip: demodulator, preamble detector, modulator, MAC |
 | [`host/`](host) | USB access, loader, installer and the Spinel server. Python standard library only |
 | [`tests/`](tests) | simulated air and the chip emulator |
-| [`docs/how-it-works.md`](docs/how-it-works.md) | the radio tricks, the timing and the memory map |
+| [`docs/how-it-works.md`](docs/how-it-works.md) | the tricks and the reasons for them: capture bandwidth, finding a frame, ACK timing, transmitter |
+| [`docs/todo.md`](docs/todo.md) | what is missing and what is known about it |
+
+### What is next
+
+The biggest open items, with details in [`docs/todo.md`](docs/todo.md):
+
+- a channel filter in front of the frame search, for weak signals and busy bands;
+- moving the radio code to the chip's unused third core;
+- listening at the normal 160 MHz core clock instead of 240 MHz;
+- sharing the stick with Wi-Fi and Bluetooth;
+- Thread on the air.
 
 ## Related work
 
