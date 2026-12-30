@@ -104,5 +104,6 @@ python3 tests/emu_rcp.py n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away
 [MIT](LICENSE). The vendor's firmware is not part of this repository; the script downloads it from a third-party mirror, and
 its own terms apply.
 
-We have nothing to do with AICSemi. Much of the code and text was written with AI assistants, though sadly we still had to
-think for ourselves all the time.
+Much of the code and text was written with AI assistants, though sadly we still had to think for ourselves all the time.
+
+This project is not affiliated with AICSemi.
