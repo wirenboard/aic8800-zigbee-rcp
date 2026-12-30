@@ -5,7 +5,6 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
 ![Chip: AIC8800D80](https://img.shields.io/badge/chip-AIC8800D80-5b8def)
 ![Protocol: Spinel RCP](https://img.shields.io/badge/protocol-Spinel%20RCP-d4a72c)
-![Status: experimental](https://img.shields.io/badge/status-experimental-cf222e)
 
 The AIC8800D80 has Wi-Fi and Bluetooth, but no 802.15.4 modem. This project adds one in software. Code that runs on the
 chip's own Cortex-M4 decodes Zigbee frames from raw I/Q samples and transmits by steering the radio's test tone chip by chip.
@@ -14,10 +13,7 @@ The host sees an ordinary radio co-processor (RCP) that works with [zigbee2mqtt]
 
 ![Architecture](docs/architecture.svg)
 
-> [!WARNING]
-> This is a research prototype, tested on one stick at room temperature. Wi-Fi and Bluetooth on the stick do not work while
-> it is a Zigbee radio. The transmitter uses a factory test mode, and its output has not been checked against radio
-> regulations: you are responsible for what you put on the air.
+While the stick is a Zigbee radio, its Wi-Fi and Bluetooth do not work.
 
 ## What works
 
