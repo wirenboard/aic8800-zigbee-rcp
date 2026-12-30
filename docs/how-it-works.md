@@ -54,14 +54,15 @@ We expected the 5 MHz mode to make the receiver 5 MHz wide. It doesn't: only the
 test sender transmit a continuous 802.15.4 signal on the channel the stick was tuned to, then 5 MHz above it, then 10 MHz
 above it, and recorded each case.
 
-![Spectra of the three recordings. At 20 Msps the test signal shows at its own place, on the channel, 5 MHz above and 10 MHz above, at about the same level. At 5 Msps all three lie on the channel. With the mean of four samples the two neighbours are 12 and 17 dB lower.](capture-bandwidth.svg)
+![Spectra of the three recordings. At 20 Msps the test signal shows at its own place, on the channel, 5 MHz above and 10 MHz above, at about the same level. At 5 Msps all three lie on the channel. With the mean of four samples the two neighbours are 12 and 17 dB below the signal on the channel.](capture-bandwidth.svg)
 
-Top: the 20 Msps recordings. The neighbours come through as strong as the signal on the channel; the one 10 MHz away sits
-on the edge of the recorded band and shows at both ends. The narrow lines are the receiver's own spurs. Bottom left: the
-same three cases with the recorder set to 5 Msps. Every fourth sample of a 20 MHz wide signal is a 5 MHz wide mess, and
-all three signals now lie on the channel. Bottom right is computed from the top recordings: the mean of four samples,
-which has its zeros at 5 and 10 MHz, pushes the neighbours down by 12 and 17 dB. The levels are relative; 0 dB is the
-signal on the channel.
+Top: the 20 Msps recordings. The neighbours are recorded as strong as the signal on the channel; the one 10 MHz away sits
+on the edge of the recorded band and shows at both ends. The narrow lines stay where they are when the sender moves, so
+they are not part of its signal. Bottom left: the same three cases with the recorder set to 5 Msps. Every fourth sample
+of a 20 MHz wide signal is a 5 MHz wide mess, and all three signals now lie on the channel. Bottom right is computed from
+the top recordings: the mean of four samples, which has its zeros at 5 and 10 MHz, leaves the neighbours 12 and 17 dB
+below the signal on the channel. The levels are relative, 0 dB is the signal on the channel, and the AGC was running: the
+gain index was 5, 5 and 7 for the three cases.
 
 We got the same result at all five points of the receive path where the recorder can be attached, so there is no channel
 filter anywhere before them, analogue or digital. We record about 20 MHz of spectrum to get a 2 MHz signal, where a real
@@ -120,11 +121,12 @@ is six samples per symbol, and 24 products in the window.
 
 ![A recorded frame of 23 octets: the amplitude, the AGC gain index and the preamble test over 1.64 ms. The gain index drops from 13 to 9 when the frame starts. The test rises above the threshold of 0.69 during the preamble and once more in the payload.](frame-detector.svg)
 
-One ring with a strong frame in it. The amplitude and the gain index are as recorded. The amplitude is what is left after
-the AGC, which is why the frame looks no bigger than the noise around it: the gain is four steps lower while it lasts. The
-bottom trace is the test, computed afterwards from this recording with the arithmetic of the firmware. It passes 74 µs
-into the preamble. It also gets close to 1 once more inside the frame, where the payload happens to repeat one symbol four
-times. That does no harm, because by then the demodulator has the frame and nobody is asking the detector.
+One ring with a strong frame in it, recorded in a busy band. The amplitude and the gain index are as recorded. The
+amplitude is what is left after the AGC, which is why the frame looks no bigger than what is around it: the gain is four
+steps lower while it lasts. The bottom trace is the test, computed afterwards from this recording with the arithmetic of
+the firmware; the chip itself works on live samples that we can't record at the same time. The test crosses the threshold
+during the preamble. It also gets close to 1 once more inside the frame, where the payload happens to repeat one symbol
+four times. That does no harm, because by then the demodulator has the frame and nobody is asking the detector.
 
 On a hit the recorder keeps running; a restart would cost 32 µs of preamble. We compute where in the ring the preamble began and
 start the demodulator there.
