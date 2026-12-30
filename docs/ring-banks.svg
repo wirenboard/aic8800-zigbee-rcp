@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1070 400" font-family="Arial, Helvetica, 'Liberation Sans', sans-serif" font-size="16" role="img" aria-label="Sketch of the ring ownership over four bank periods of 0.41 milliseconds. The recorder writes bank 1, then bank 2, and so on. Bit 8 gives bank 1 to the recorder, bit 9 gives bank 2. Each bit is set from 40 microseconds before the recorder enters its bank until 40 microseconds after it has left. The CPU reads a bank only while its bit is clear.">
+<defs><marker id="a" viewBox="0 0 12 8" refX="12" refY="4" markerWidth="12" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 12 4 0 8z"/></marker></defs>
+<rect width="1070" height="400" fill="#fff"/>
+<!-- x = 150 + 220 per bank (0.41 ms); the guard of 40 us is 21 px -->
+<g font-weight="bold" font-size="18"><text x="16" y="96">Recorder</text><text x="16" y="164">Bit 8</text><text x="16" y="220">Bit 9</text><text x="16" y="292">CPU</text></g>
+
+<g stroke="#000" stroke-width="1.5">
+<rect x="150" y="68" width="220" height="44" fill="#f3f3f3"/><rect x="370" y="68" width="220" height="44" fill="#f3f3f3"/><rect x="590" y="68" width="220" height="44" fill="#f3f3f3"/><rect x="810" y="68" width="220" height="44" fill="#f3f3f3"/>
+<!-- bit 8: bank 1 is the recorder's -->
+<rect x="150" y="144" width="241" height="32" fill="#5cb300"/><rect x="569" y="144" width="262" height="32" fill="#5cb300"/>
+<!-- bit 9: bank 2 is the recorder's -->
+<rect x="349" y="200" width="262" height="32" fill="#5cb300"/><rect x="789" y="200" width="241" height="32" fill="#5cb300"/>
+<!-- what the CPU may read -->
+<rect x="150" y="264" width="199" height="44" fill="#fff"/><rect x="391" y="264" width="178" height="44" fill="#fff"/><rect x="611" y="264" width="178" height="44" fill="#fff"/><rect x="831" y="264" width="199" height="44" fill="#fff"/>
+</g>
+<g><text x="160" y="96">writes bank 1</text><text x="380" y="96">writes bank 2</text><text x="600" y="96">writes bank 1</text><text x="820" y="96">writes bank 2</text>
+<text x="160" y="292">reads bank 2</text><text x="401" y="292">reads bank 1</text><text x="621" y="292">reads bank 2</text><text x="841" y="292">reads bank 1</text></g>
+
+<!-- bank boundaries -->
+<g stroke="#000" stroke-width="1" stroke-dasharray="5 4"><path d="M370 112V324M590 112V324M810 112V324"/></g>
+<g stroke="#000" stroke-width="1.5" fill="none"><path d="M370 44H590" marker-start="url(#a)" marker-end="url(#a)"/></g>
+<g stroke="#000" stroke-width="1"><path d="M370 34V68M590 34V68"/><path d="M349 232V246M391 232V246"/></g>
+<text x="480" y="32" text-anchor="middle">0.41 ms</text>
+<text x="343" y="251" text-anchor="end" font-size="14">±40 µs around the boundary</text>
+
+<rect x="150" y="340" width="16" height="16" fill="#5cb300" stroke="#000" stroke-width="1.5"/><text x="176" y="354">bit set: the bank is the recorder's, and the CPU reads a constant there</text>
+<text x="150" y="384">A sketch, to scale. Bits 8 and 9 of the control register 0x40342004; bank 1 is the lower half of the ring.</text>
+</svg>
