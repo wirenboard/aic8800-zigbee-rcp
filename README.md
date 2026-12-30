@@ -5,16 +5,16 @@
 
 Zigbee radio firmware for USB Wi-Fi sticks with the AICSemi AIC8800D80.
 
-The chip has no 802.15.4 modem. It does have a debug recorder that dumps raw I/Q from the Wi-Fi receiver into RAM, and a
-test-tone generator whose frequency can be changed on the fly. We receive with the first and transmit with the second. The
+The chip can't do 802.15.4. But it has a debug recorder that dumps raw I/Q from the Wi-Fi receiver into RAM, and a
+test-tone generator whose frequency can be changed on the fly. So we receive with the first and transmit with the second. The
 demodulator and the time-critical part of the MAC run on the Wi-Fi core, a Cortex-M4.
 
 To the host it is a Spinel RCP on a TCP port. We use it with [zigbee2mqtt](https://www.zigbee2mqtt.io/) and
-[zigbee-on-host](https://github.com/Nerivec/zigbee-on-host). Wi-Fi and Bluetooth on the stick do not work in the meantime.
+[zigbee-on-host](https://github.com/Nerivec/zigbee-on-host). While it runs, the stick does no Wi-Fi or Bluetooth.
 
 ![Architecture](docs/architecture.svg)
 
-[How it works](docs/how-it-works.md) explains the radio part, [TODO](docs/todo.md) lists what is missing.
+[How it works](docs/how-it-works.md) has the details and the things that went wrong, [TODO](docs/todo.md) is what's left to do.
 
 ## Status
 
@@ -30,7 +30,7 @@ To the host it is a Spinel RCP on a TCP port. We use it with [zigbee2mqtt](https
 | Enhanced ACK (Thread 1.2) | missing | |
 | OpenThread | not tried on the air | runs against the simulated radio |
 
-Some measurements:
+Some numbers:
 
 | Test | Result |
 |---|---|
@@ -40,7 +40,7 @@ Some measurements:
 
 ## Quick start
 
-You need a Linux machine, Python 3, `make`, `gcc`, `arm-none-eabi-gcc`, `curl`, `usb_modeswitch` and an AIC8800D80 stick
+You'll need a Linux machine, Python 3, `make`, `gcc`, `arm-none-eabi-gcc`, `curl`, `usb_modeswitch` and an AIC8800D80 stick
 (USB ID `a69c:5721`, `a69c:8d80` or `a69c:8d81`, chip revision U02 or U03). The vendor's Wi-Fi driver must not be
 loaded for the stick.
 
@@ -62,16 +62,16 @@ serial:
 
 A complete example is in [`examples/zigbee2mqtt`](examples/zigbee2mqtt/configuration.yaml).
 
-To go back to Wi-Fi, stop the program and replug the stick. Nothing is written to its flash.
+To go back to Wi-Fi, stop the program and replug the stick. We don't write anything to its flash.
 
 ### Notes
 
-The receiver has no channel filter, so Wi-Fi nearby hurts more than usual. Try channels 25 and 26 first.
+There is no channel filter in the receiver, so nearby Wi-Fi hurts more than usual. Try channels 25 and 26 first.
 
-Sleepy devices that poll often need source matching in the host. zigbee-on-host does not have it; our fork does, in the
+Sleepy devices that poll often need source matching in the host. zigbee-on-host doesn't have it yet, our fork does, in the
 [`feature/source-match`](https://github.com/wirenboard/zigbee-on-host/tree/feature/source-match) branch.
 
-The TCP port has no authentication. Keep it on localhost or a trusted network.
+There is no authentication on the TCP port, so keep it on localhost or a network you trust.
 
 ## Try it without hardware
 
@@ -99,4 +99,5 @@ python3 tests/emu_rcp.py n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away
 [MIT](LICENSE). The vendor's firmware is not part of this repository; the script downloads it from a third-party mirror, and
 its own terms apply.
 
-This project is not affiliated with AICSemi. Much of the code and text was written with AI assistants.
+We have nothing to do with AICSemi. Much of the code and text was written with AI assistants, though sadly we still had to
+think for ourselves all the time.

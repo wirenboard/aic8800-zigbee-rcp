@@ -10,12 +10,12 @@ filter matched to the chip pulse up to 3 dB more. Both are in the code (`rcpd.py
 reception worse: filtering takes 4.4 µs of every 12.8 µs, and with many false hits the reader falls behind. `zb_fe()` needs an
 assembly version.
 
-There also seem to be two hardware notch filters in the receive path. We could not get them to do anything.
+There also seem to be two hardware notch filters in the receive path. We couldn't get them to do anything.
 
 ## Preamble detector
 
 `det.c` (`make LAYOUT=big`) has a longer window and a narrow-band test. Together with the filter it gained about 6 dB on
-recordings. On the chip it received a few frames out of 200, and we have not found the reason. Do not use it yet.
+recordings. On the chip it received a few frames out of 200, and we still don't know why. Don't use it yet.
 
 ## AGC
 

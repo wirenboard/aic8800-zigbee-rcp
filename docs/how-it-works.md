@@ -1,10 +1,10 @@
 # How it works
 
-The Wi-Fi modem in the AIC8800D80 is fixed hardware and cannot demodulate 802.15.4. What we use instead are two debug
-features of the radio: a recorder that writes I/Q samples to RAM and a test-tone generator with a frequency register. The
+The Wi-Fi modem in the AIC8800D80 is fixed hardware and won't demodulate 802.15.4. Luckily the radio has two debug
+features we can use instead: a recorder that writes I/Q samples to RAM and a test-tone generator with a frequency register. The
 rest is code on the Cortex-M4 that normally runs the Wi-Fi firmware.
 
-Numbers were measured on a stick unless another source is named.
+The numbers come from a real stick unless we say otherwise.
 
 ## The I/Q recorder
 
@@ -37,7 +37,7 @@ The current code uses the last row. Half of the ring is wasted on copies, but a 
 fit and are decoded while they are still coming in.
 
 4 Msps would give exactly two samples per chip, and the divider accepts it. The recorder then overwrites 3–10 % of the
-words with copies of later ones, so we stayed away from it.
+words with copies of later ones, so no.
 
 ### Capture bandwidth
 
@@ -61,7 +61,7 @@ recorder stops. It turned out that bits 8 and 9 of the control register `0x40342
 and that they can be changed on the run. So the recorder gets the bank it is about to enter, and the CPU reads the
 other one. Around the boundary the recorder owns both.
 
-The write pointer is not readable during recording either. We compute it: the recorder and the free-running timer
+The write pointer can't be read during recording either, so we compute it: the recorder and the free-running timer
 `0x4032011C` share a clock, and one sample is three ticks. After a stop request the recorder goes on for another 32 µs.
 
 ## Finding a frame
@@ -113,7 +113,7 @@ The first bank is decoded while the frame is still coming in. The length byte te
 moment we stop the recorder. This makes the rest of the ring readable immediately; otherwise we could wait up to 0.41 ms for
 the bank to finish. Then the tail is decoded, the checksum and the address are checked and the ACK is sent.
 
-It starts at 232 µs. At exactly 192 µs a Silicon Labs EFR32 missed about one ACK in ten. We did not find out why, and 40 µs more
+It starts at 232 µs. At exactly 192 µs a Silicon Labs EFR32 missed about one ACK in ten. We never found out why, but 40 µs more
 fixed it.
 
 The ACK to a Data Request also tells a sleepy device whether a message is waiting. The chip keeps a table of 16 short
@@ -130,7 +130,7 @@ The loop in `tx.S` is timed by counting cycles: 80 per chip, the same for any da
 daemon sends nothing to the chip while it transmits.
 
 For transmission the core goes back to 160 MHz. At 240 MHz a test receiver got only 50–75 % of the frames, at 160 MHz all of
-them. We do not know the reason.
+them. No idea why.
 
 The vendor's test command needs 600 ms to switch the transmitter on, nearly all of it delays. We write the three registers
 directly, and the first chip can follow at once.
