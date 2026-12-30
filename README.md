@@ -89,6 +89,11 @@ python3 tests/emu_rcp.py n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away
 - [`host/`](host): USB access, loader, installer and the Spinel server, Python standard library only
 - [`tests/`](tests): simulated air and the chip emulator
 
+## Further reading
+
+- [How it works](docs/how-it-works.md): the radio part in detail, and the things that went wrong
+- [TODO](docs/todo.md): what's left to do
+
 ## Related work
 
 - [open-aic8800](https://github.com/AlecDusheck/open-aic8800): an independent Thread radio for the same chip.
