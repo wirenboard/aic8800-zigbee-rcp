@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+/firmware/build*/
+/vendor-firmware/
+/host/zbrx_state.json

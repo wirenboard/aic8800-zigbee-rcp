@@ -1,0 +1,15 @@
+# zigbee2mqtt on top of the AIC8800 radio
+version: 5
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://localhost:1883
+serial:
+  port: tcp://127.0.0.1:9999
+  adapter: zoh
+advanced:
+  channel: 25            # pick a channel away from your Wi-Fi: the receiver has no channel filter
+  pan_id: GENERATE
+  ext_pan_id: GENERATE
+  network_key: GENERATE
+frontend:
+  enabled: true
