@@ -1,190 +1,170 @@
 # How it works
 
-The AIC8800D80 is a Wi-Fi 6 / Bluetooth chip. It has no 802.15.4 modem, and its Wi-Fi modem cannot be taught another
-modulation. But the Wi-Fi radio has two debug features: a recorder that writes raw I/Q samples to RAM, and a test-tone
-generator with a frequency register. A modem needs little more than that, and the rest is code on the chip's own Cortex-M4.
+The Wi-Fi modem in the AIC8800D80 is fixed hardware and cannot demodulate 802.15.4. What we use instead are two debug
+features of the radio: a recorder that writes I/Q samples to RAM and a test-tone generator with a frequency register. The
+rest is code on the Cortex-M4 that normally runs the Wi-Fi firmware.
 
-The numbers below were measured on a stick, except where the text says otherwise. Open problems are in [todo.md](todo.md).
+Numbers were measured on a stick unless another source is named.
 
-- [The recorder: speed, bandwidth, ring size](#the-recorder)
-- [Reading the ring while it is being written](#reading-the-ring-while-it-is-being-written)
-- [Finding a frame](#finding-a-frame)
-- [Demodulating](#demodulating)
-- [Acknowledging in time](#acknowledging-in-time)
-- [Transmitting](#transmitting)
-- [Talking to the host](#talking-to-the-host)
-- [Where the code lives](#where-the-code-lives)
+## The I/Q recorder
 
-## The recorder
+The recorder copies the output of the receive path to RAM without the CPU. A sample is one 32-bit word: 12 bits of I, 12 bits
+of Q and the current AGC gain index in the low 4 bits.
 
-The recorder copies the output of the receive path to RAM without the CPU. Each sample is one 32-bit word: 12 bits of I,
-12 bits of Q, and the current AGC gain index in the low 4 bits.
+It writes into a ring of 128 KB at `0x100000`. The size comes from the hardware: the write index counts 32768 words and
+wraps. We found no register for the base address or the length. The ring consists of two 64 KB banks, which becomes
+important below.
 
-### Why the ring is 128 KB
+### Capture rate
 
-This is a property of the hardware, not a choice made here. The write index counts 32768 words and then wraps:
-32768 × 4 bytes = 128 KB, always at `0x100000–0x11FFFF`. We found no register for the base address or the length.
-The ring is split into two banks of 64 KB, and that split matters later.
+In normal 20 MHz Wi-Fi operation the receiver produces 80 Msps and the recorder writes every sample twice, so the ring holds
+0.2 ms. An 802.15.4 frame takes 0.35 ms (an ACK) to 4.26 ms (127 octets).
 
-Since the size is fixed, the only way to get a longer recording is to write more slowly.
+The receiver also has a 5 MHz mode, which divides all clocks after the ADC by four, the recorder's included:
 
-### Slowing the radio down
-
-An 802.15.4 frame lasts from 0.35 ms (an ACK) to 4.26 ms (127 octets). The normal mode of the recorder is far too fast:
-
-| Receiver mode | New samples | Ring holds |
+| Recorder setting in 5 MHz mode | Ring | Bank |
 |---|---|---|
-| Normal, 20 MHz Wi-Fi | 80 Msps, each written twice | 0.2 ms |
-| 5 MHz mode, slowest clean setting | 5 Msps | 6.55 ms |
-| 5 MHz mode, single words | 20 Msps | 1.64 ms |
-| **5 MHz mode, each sample twice (used here)** | **20 Msps** | **0.82 ms** |
+| 5 Msps | 6.55 ms | 3.3 ms |
+| 20 Msps | 1.64 ms | 0.82 ms |
+| 20 Msps, every sample twice | 0.82 ms | 0.41 ms |
 
-The trick is the receiver's narrow 5 MHz mode. It divides every clock after the ADC by four, including the recorder's.
+We started with 5 Msps because the longest frame fits into the ring. It received well at short range, but we had to give it
+up for two reasons. The recorder gets to 5 Msps by dropping three samples of four without filtering, so noise and signals
+from 5 and 10 MHz away fold onto the channel. In our recordings, averaging the four samples instead lowered the idle noise by
+4.5 dB. The other reason is the ACK: a bank can only be read once the recorder has left it, and 3.3 ms is far too long to wait.
 
-5 Msps looks ideal, since the longest frame fits in the ring. The first version worked that way, but there are two problems:
+The current code uses the last row. Half of the ring is wasted on copies, but a bank is over after 0.41 ms. Long frames no longer
+fit and are decoded while they are still coming in.
 
-1. **5 Msps is made by dropping three samples of four, with no filter in front.** Noise and signals from 5 and 10 MHz away
-   then land on top of the Zigbee channel. In recordings, averaging four samples instead of picking one lowered the idle
-   noise by 4.5 dB.
-2. **The ACK would be late.** A bank can be read only after the recorder has left it, and at 5 Msps that takes up to 3.3 ms.
+4 Msps would give exactly two samples per chip, and the divider accepts it. The recorder then overwrites 3–10 % of the
+words with copies of later ones, so we stayed away from it.
 
-So the recorder runs at 20 Msps. Writing each sample twice wastes half of the ring on purpose: a bank then lasts only
-0.41 ms, and the CPU gets each piece of the frame sooner. The frame no longer fits in the ring, so it has to be decoded
-while it is still on the air.
+### Capture bandwidth
 
-Rates in between, such as 4 Msps, are not usable. The divider accepts them, but the recorder then replaces 3–10 % of the
-words with copies of later ones.
+The 5 MHz mode does not make the receiver 5 MHz wide. We put a test signal 5 and 10 MHz off the channel, and it came
+through at full strength at all five points of the receive path where the recorder can be attached. So we record about
+20 MHz of spectrum to get a 2 MHz signal.
 
-### The 5 MHz mode does not filter
+This is the main reason why the sensitivity is poor. All Wi-Fi within those 20 MHz ends up in the samples and also drives the
+AGC. A filter would have to run in software, and at 20 Msps a 240 MHz core has 12 cycles per sample.
 
-The name suggests that the receiver becomes 5 MHz wide. It does not. A test signal 5 or 10 MHz away from the channel
-arrives at full strength at all five receive tap points we tried. The recording is about 20 MHz wide, and a Zigbee channel
-takes 2 MHz of it. This has consequences all over the design:
+### Tuning
 
-- nearby Wi-Fi reaches the samples and also moves the gain, because the AGC reacts to everything in those 20 MHz;
-- gain and signal level say little about whether a Zigbee frame is present;
-- any filtering has to be done in software, with 12 CPU cycles available per sample.
+Zigbee channels (2405, 2410 … 2480 MHz) lie between the Wi-Fi channels, and the vendor's firmware only tunes to the latter. It
+computes the frequency as `5 * channel + 2407`. We change the 2407 in the RAM copy of the firmware, which gives 1 MHz steps
+and keeps the firmware's own calibration.
 
-This is the main reason why the sensitivity is worse than that of a real Zigbee chip.
+## Reading the ring while it is written
 
-## Reading the ring while it is being written
+The bank the recorder is writing to reads as a constant. At first we thought the whole ring was unreadable until the
+recorder stops. It turned out that bits 8 and 9 of the control register `0x40342004` say which banks belong to the recorder,
+and that they can be changed on the run. So the recorder gets the bank it is about to enter, and the CPU reads the
+other one. Around the boundary the recorder owns both.
 
-A bank that belongs to the recorder reads as a constant, so at first sight the ring can be read only after a stop. But two
-bits of the control register (`0x40342004`, bits 8 and 9) say which banks the recorder owns, and they can be changed while
-it runs. The CPU gives the recorder the bank it is about to enter and reads the other one. Around the boundary the recorder
-owns both, so no sample is lost.
-
-The write position cannot be read while the recorder runs either. It does not have to be: the recorder and a free-running
-timer (`0x4032011C`) use the same clock, so the position follows from the time since the start, three ticks per sample.
-After a stop request the recorder writes for another 32 µs, about 640 samples, and the code has to allow for that.
+The write pointer is not readable during recording either. We compute it: the recorder and the free-running timer
+`0x4032011C` share a clock, and one sample is three ticks. After a stop request the recorder goes on for another 32 µs.
 
 ## Finding a frame
 
-Searching all samples for a frame start all the time is too expensive, so something cheap must first say "look here".
+The full sync search is too slow to run on everything, so a cheaper test has to start it.
 
-**What did not work: the gain.** A strong frame makes the AGC lower the gain, which is easy to see. That works in a quiet
-room. Among many Wi-Fi networks the gain moves 60–100 times a second for other reasons, and weak frames do not move it at
-all.
+The first version watched the AGC gain, which drops when a strong frame begins. It worked in the lab and failed at a trade fair.
+With dozens of Wi-Fi networks around, the gain drops 60–100 times a second for other reasons, and a weak frame does not move
+it at all.
 
-**What works: the preamble repeats.** An 802.15.4 preamble is the same 16 µs symbol eight times. The code multiplies each
-sample by the conjugate of the one 16 µs earlier and adds up the products over 64 µs. For a preamble the sum is close to
-the signal energy, at any level and with any carrier offset. For noise and most other signals it is about 0.15 of it.
-The threshold is 0.69 and has to hold for 16 µs.
+Now we look for the preamble, which is one 16 µs symbol sent eight times. Each sample is multiplied by the conjugate of the
+sample 16 µs before, and the products are summed over 64 µs. For a preamble the sum comes close to the signal energy,
+whatever the level and the carrier offset. Noise and most other signals give about 0.15 of it. We trigger at 0.69, held for 16 µs.
 
-**Where the samples come from.** The ring is no use here, since the bank being written is unreadable. But register
-`0x40342238` shows the sample that is on the receive path at this moment. The loop adds up four readings in a row as a
-crude low-pass filter, and does so every 2.67 µs, six times per symbol.
+The samples for this do not come from the ring, because the current bank is unreadable. Register `0x40342238` shows the
+sample that is in the receive path right now. The loop adds four reads in a row, as a crude low-pass, every 2.67 µs.
 
-**What happens on a hit.** The recorder is not restarted, because that would cost 32 µs of preamble. The code works out
-where in the ring the preamble began and starts the demodulator there.
+On a hit the recorder keeps running; a restart would cost 32 µs of preamble. We compute where in the ring the preamble began and
+start the demodulator there.
 
-False hits remain: an unmodulated carrier also repeats after 16 µs, and so can the 16 µs symbols of Wi-Fi 6.
-Each one occupies the receiver for less than a millisecond.
+An unmodulated carrier passes the test too. Wi-Fi 6 symbols can also be 16 µs long and sometimes trigger it. A false hit
+keeps the receiver busy for a bit under a millisecond.
 
-## Demodulating
+## Demodulator
 
-**The modulation is simpler than its name.** O-QPSK with half-sine pulses is the same signal as MSK: during every 0.5 µs
-chip the phase turns by 90°, forwards or back. The receiver needs no carrier recovery. It compares the phase at two points
-one chip apart, and the sign of the turn is the chip. This is one multiply instruction on two packed samples.
+O-QPSK with half-sine pulses can be received as MSK: in every 0.5 µs chip the phase turns by 90° one way or the other. We take
+two samples one chip apart, and the sign of the phase difference is the chip. That is one DSP instruction on packed I/Q, and
+no carrier recovery is needed.
 
-**Search.** The search runs on a 5 Msps copy, that is, on every fourth sample. It looks for the last preamble symbol
-together with the start-of-frame byte, 95 chips in all, and accepts up to 18 wrong ones. Several sampling phases are tried
-in parallel.
+The sync search runs on every fourth sample. It looks for the last preamble symbol plus the start-of-frame byte, 95 chips, and
+accepts up to 18 errors. After sync the frame is decoded from the full 20 Msps data, with four samples around each
+chip boundary, and every 32 chips are matched to the nearest of the 16 symbols.
 
-**Decoding.** After that the frame is decoded from the full 20 Msps recording. Each chip uses the four samples around its
-boundary, and each group of 32 chips becomes the nearest of the 16 symbols. From time to time the decoder also checks the
-timing one sample earlier and later and follows the better one. Without this, long frames from a sender with a different
-crystal fall apart: 80 ppm over 4 ms is more than half a chip.
+The decoder also follows the sender's clock by comparing its timing with one sample earlier and later. At 80 ppm the clocks drift
+by more than half a chip over a long frame, and before we added this, such frames were lost.
 
-**Speed.** The inner loops are hand-written Cortex-M4 DSP assembly (`zbfast.S`). It brought the search from 131 to 34
-instructions per sample. At 5 Msps the CPU has 32 cycles per sample at its normal 160 MHz and 48 at 240 MHz, which is why
-the core runs at 240 MHz while it listens. One bit selects a 480 MHz source instead of 320 MHz in front of a divider by two.
+The inner loops are Cortex-M4 assembly (`zbfast.S`). In the emulator the search went from 131 to 34 instructions per
+sample. At 5 Msps the core has 32 cycles per sample at its usual 160 MHz and 48 at 240 MHz, so we run it at 240 MHz during
+reception. That takes one bit, which selects a 480 MHz source instead of 320 MHz in front of a divider by two.
 
-## Acknowledging in time
+## ACK
 
-This was the hardest part. The standard asks for the ACK 192 µs after the end of the frame, and the sender gives up
-after 864 µs. The host is behind USB and milliseconds away, so the chip has to do it alone.
+An ACK is due 192 µs after the end of the frame, and the sender stops waiting after 864 µs. USB and the host take
+milliseconds, so the chip has to answer by itself.
 
 ![Timing of a received frame and its ACK](ack-timing.svg)
 
-1. The first bank is decoded while the rest of the frame is still on the air.
-2. The length byte tells when the frame ends. At that moment the recorder is stopped, which makes the rest of the ring
-   readable at once. Waiting for the end of the bank would take up to 0.41 ms more.
-3. Only the tail is left to decode. Then come the checksum, the address filter and the ACK.
+The first bank is decoded while the frame is still coming in. The length byte tells us when the frame will end, and at that
+moment we stop the recorder. This makes the rest of the ring readable immediately; otherwise we could wait up to 0.41 ms for
+the bank to finish. Then the tail is decoded, the checksum and the address are checked and the ACK is sent.
 
-The ACK starts 232 µs after the frame. That is 40 µs late on purpose: with exactly 192 µs, a Silicon Labs receiver missed
-about every tenth one.
+It starts at 232 µs. At exactly 192 µs a Silicon Labs EFR32 missed about one ACK in ten. We did not find out why, and 40 µs more
+fixed it.
 
-The ACK to a Data Request also says whether there is something waiting for the device. The chip looks this up in a table of
-16 short addresses, which the host fills. Without the table every sleepy device is told "yes" and keeps its receiver
-on for nothing.
+The ACK to a Data Request also tells a sleepy device whether a message is waiting. The chip keeps a table of 16 short
+addresses for this, filled by the host. If the host does not use the table, the answer is always yes, and the device
+stays awake for nothing.
 
-## Transmitting
+## Transmitter
 
-**One register write per chip.** Since a chip is a phase turn at constant speed, it is also a tone: 500 kHz above the
-carrier for 0.5 µs, or 500 kHz below. The test-tone generator has a frequency word (`0x4034206C`), and its phase stays
-continuous when the word changes. So the CPU writes "above" or "below" two million times a second, and the result is a
-valid 802.15.4 signal.
+Seen as MSK, a chip is a tone 500 kHz above or below the carrier for 0.5 µs. The tone generator has a frequency word in
+`0x4034206C` and keeps its phase when the word changes. We rewrite the word once per chip, two million times a second.
 
-**No timer, just counted cycles.** The loop in `tx.S` has no branches that depend on the data and takes exactly 80 cycles
-per chip. Interrupts are off for the whole frame, up to 4.3 ms.
+The loop in `tx.S` is timed by counting cycles: 80 per chip, the same for any data. Interrupts are off for the whole frame, up to
+4.3 ms. USB traffic still slows the loop down. It made a frame about 1 % longer, and the receiver lost half of them, so the
+daemon sends nothing to the chip while it transmits.
 
-**The core slows down to 160 MHz.** At 240 MHz a receiver got only 50–75 % of the same frames, at 160 MHz all of them. We do
-not know why.
+For transmission the core goes back to 160 MHz. At 240 MHz a test receiver got only 50–75 % of the frames, at 160 MHz all of
+them. We do not know the reason.
 
-**The host must keep quiet on USB.** Bus traffic steals cycles from the loop and stretches the frame by about 1 %, and
-half of the frames are lost. The daemon therefore sends nothing between a transmit request and its result.
+The vendor's test command needs 600 ms to switch the transmitter on, nearly all of it delays. We write the three registers
+directly, and the first chip can follow at once.
 
-**Fast switching.** The vendor's own test command takes 600 ms to turn the transmitter on, because of its long delays.
-Three register writes do the same, and the first chip can follow at once.
+The transmitter ignores its gain index until a separate manual-gain bit is set, and the tone generator has an amplitude field
+of its own. We had both wrong at first and were about 19 dB too quiet. We have not measured the absolute power.
 
-Before a frame from the host, the chip does CSMA-CA with random backoff. The channel counts as busy when the gain is clearly
-below its idle level. If no ACK comes, the chip repeats the frame by itself.
+Frames from the host go out with CSMA-CA. The channel counts as busy when the AGC gain is clearly below its idle level.
+Without an ACK the chip repeats the frame.
 
 ## Talking to the host
 
-The vendor's RF test firmware keeps running: it brings up the radio and handles USB. Our code, the stub, is hooked in front of
-one of its debug commands, and the MAC loop runs inside that command. While it runs, the firmware cannot serve other
-commands, but it still queues them. The loop watches the queue and returns when the host has sent something.
+The vendor's RF test firmware stays in charge of USB and of setting up the radio. Our code is hooked into one of its debug
+commands, and the whole MAC loop runs inside that command. The firmware cannot execute anything else in the meantime but
+still queues what arrives. The loop watches the queue and returns when the host has sent something.
 
-Early versions lost frames here. After each frame the host needed 1.5–5 ms to fetch it and start the next call, and the
-chip was deaf in between. Now the next call is always waiting in the queue and starts about 0.05 ms after the previous one.
-The recorder keeps running across the gap.
+Until the host had fetched a frame and started the loop again, 1.5–5 ms passed, and the chip was deaf. The daemon now
+always keeps the next start command in the queue. The gap is about 0.05 ms, and the recorder runs through it.
 
-The daemon `rcpd.py` turns this into Spinel, the protocol of OpenThread radio co-processors, over TCP.
+`rcpd.py` on the host translates between this and Spinel over TCP.
 
-## Where the code lives
+## Memory map
 
-Nothing is written to flash or fuses. The firmware is loaded into RAM and the stub is placed next to it. The addresses
-are valid for one build of that firmware only, so the loader checks its SHA-256. A power cycle brings the stick back as it
-was.
+Nothing is written to flash or fuses; after a power cycle the stick is a Wi-Fi stick again. The addresses are only valid for
+one build of the vendor's firmware, so the loader checks its SHA-256.
 
 | RAM | Use |
 |---|---|
 | `0x100000–0x11FFFF` | I/Q ring |
 | `0x120000–0x1654C5` | vendor RF test firmware |
 | `0x19A000–0x19DFFF` | MAC state and event log |
-| `0x1DA000–0x1DEFFF` | the stub, its control block and the output buffer |
+| `0x1DA000–0x1DEFFF` | our code, its control block and the output buffer |
 
-`tests/emu_rcp.py` runs the built stub on an emulated Cortex-M4 with a model of the recorder, the timer, the AGC and the
-host, and feeds it synthetic frames. It reports lost frames and the ACK timing.
+## Emulator
+
+`tests/emu_rcp.py` runs the built firmware on an emulated Cortex-M4 with models of the recorder, the timer, the AGC and the host.
+It feeds in synthetic frames and reports lost frames and ACK timing.

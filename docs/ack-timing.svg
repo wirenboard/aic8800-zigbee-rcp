@@ -20,6 +20,6 @@
 <g stroke="#000" stroke-width="1"><path d="M120 34V68M569 34V68M750 34V68M1025 34V68"/></g>
 <g text-anchor="middle"><text x="344" y="32">576 µs</text><text x="660" y="32">232 µs</text><text x="887" y="32">352 µs</text></g>
 <text x="581" y="176">recorder stopped</text>
-<text x="120" y="316">A 12-octet frame. The Air and Ring rows are to scale. The CPU row shows what the CPU works on,</text>
+<text x="120" y="316">A 12-octet frame. The Air row is to scale. The CPU row shows what the CPU works on,</text>
 <text x="120" y="340">not how long each step takes. The bank boundary can fall anywhere in the frame.</text>
 </svg>
