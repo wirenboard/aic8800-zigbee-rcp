@@ -18,22 +18,17 @@ To the host it is a Spinel RCP on a TCP port. We use it with [zigbee2mqtt](https
 
 ## Status
 
-Works:
-
-- receive and transmit on channels 11–26;
-- ACKs, address filter, CSMA-CA and retries, all on the chip;
-- routers, end devices and sleepy devices can join;
-- zigbee2mqtt. Joined so far: an IKEA STYRBAR remote, a Silicon Labs EFR32 with EmberZNet and a Trident T32CM11 with ZBOSS.
-
-Works badly:
-
-- weak signals: we estimate 10–15 dB worse than a real Zigbee chip;
-- RSSI is a rough guess, not calibrated.
-
-Does not work or was not tried:
-
-- energy scan and the enhanced ACK of Thread 1.2 are missing;
-- OpenThread runs against the simulated radio, we have not tried it on the air.
+| Feature | State | Notes |
+|---|---|---|
+| Receive and transmit, channels 11–26 | works | |
+| ACK, address filter, CSMA-CA, retries | works | all on the chip |
+| Joining of routers, end devices and sleepy devices | works | |
+| zigbee2mqtt | works | joined so far: an IKEA STYRBAR remote, a Silicon Labs EFR32 with EmberZNet, a Trident T32CM11 with ZBOSS |
+| Weak signals | poor | we estimate 10–15 dB worse than a real Zigbee chip |
+| RSSI | poor | a rough guess, not calibrated |
+| Energy scan | missing | |
+| Enhanced ACK (Thread 1.2) | missing | |
+| OpenThread | not tried on the air | runs against the simulated radio |
 
 Some measurements:
 
