@@ -4,9 +4,9 @@
 
 **Turn a USB Wi-Fi stick with the AIC8800D80 chip into a working Zigbee coordinator radio. No soldering, no extra chip.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
-![Chip: AIC8800D80](https://img.shields.io/badge/chip-AIC8800D80-5b8def)
-![Protocol: Spinel RCP](https://img.shields.io/badge/protocol-Spinel%20RCP-d4a72c)
+[![License: MIT](https://img.shields.io/badge/license-MIT-282828)](LICENSE)
+![Chip: AIC8800D80](https://img.shields.io/badge/chip-AIC8800D80-007EA7)
+![Protocol: Spinel RCP](https://img.shields.io/badge/protocol-Spinel%20RCP-007EA7)
 
 The AIC8800D80 has Wi-Fi and Bluetooth, but no 802.15.4 modem. This project adds one in software. Code that runs on the
 chip's own Cortex-M4 decodes Zigbee frames from raw I/Q samples and transmits by steering the radio's test tone chip by chip.
