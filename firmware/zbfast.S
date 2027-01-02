@@ -602,7 +602,7 @@ FUNC zb_sym
 
 @ ===============================================================================================================
 @ 20 Msps path
-@ void zb_fe(uint32_t *dst, const uint32_t *src, uint32_t n, uint32_t sum)       n > 0
+@ void zb_fe(uint32_t *dst, const uint32_t *src, uint32_t n, uint32_t sum, uint32_t *h)       n > 0
 @ Front-end for the search: n words at 5 Msps from 4 n raw words. sum = 0: every 4th word; 1: the mean of the 4
 @ (SHADD16 tree, rounded to the 12 bits the kernels keep), gain nibbles of the first.
 @ ===============================================================================================================
@@ -620,7 +620,34 @@ FUNC zb_sym
     str     r3, [r0], #4
 .endm
 
+#ifdef ZB_HAS_MF
+@ sum bit 2: the means through [1 2 2 2 1] / 8, n a multiple of 4, h = the last 4 means. Only with bit 1 (every
+@ sample twice): nothing else uses it. Not in the small layout, which is full. \h0 is the oldest mean and becomes the newest.
+.macro FEMF h0, h1, h2, h3
+    ldr     r9, [r1, #8]
+    ldr     r10, [r1, #16]
+    ldr     r11, [r1, #24]
+    ldr     r8, [r1], #32
+    and     r3, r8, #0x000F000F
+    shadd16 r8, r8, r9
+    shadd16 r10, r10, r11
+    shadd16 r8, r8, r10                 @ the new mean
+    shadd16 r9, \h0, r8
+    shadd16 r9, r9, \h2
+    shadd16 r11, \h1, \h3
+    shadd16 r9, r9, r11
+    mov     \h0, r8
+    bic     r9, r9, #0x000F000F
+    orr     r9, r9, r3
+    str     r9, [r0], #4
+.endm
+#endif
+
 FUNC zb_fe
+#ifdef ZB_HAS_MF
+    tst     r3, #4
+    bne     8f
+#endif
     lsrs    r12, r3, #2                 @ C = bit 1: every sample twice
     bcs     4f
     cbnz    r3, 2f
@@ -651,6 +678,19 @@ FUNC zb_fe
     bne     7b
     pop     {r4-r6}
     bx      lr
+#ifdef ZB_HAS_MF
+8:  push    {r4-r11, lr}
+    ldr     lr, [sp, #36]
+    ldm     lr, {r4-r7}
+9:  FEMF    r4, r5, r6, r7
+    FEMF    r5, r6, r7, r4
+    FEMF    r6, r7, r4, r5
+    FEMF    r7, r4, r5, r6
+    subs    r2, r2, #4
+    bne     9b
+    stm     lr, {r4-r7}
+    pop     {r4-r11, pc}
+#endif
     .size   zb_fe, . - zb_fe
 
 @ uint32_t zb_fd(zb5k_t *k, const uint32_t *p, uint32_t n, uint32_t mode)        n > 0

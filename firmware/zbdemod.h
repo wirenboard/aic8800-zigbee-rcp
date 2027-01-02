@@ -64,6 +64,31 @@ typedef struct {
     int32_t qre, qim;       /* +228 weak-signal detector, guard: the same sum at a lag that is NOT a symbol */
 } zbsp_t;
 
+#ifdef ZB_SOFTDEC
+/* state of the soft-decision decoder (zbsoft.c). It lives in zb_t.fbuf, which only the search uses: zb_t must not grow,
+ * the output buffer begins right behind it. zb_t.tk_pend = 1 while it is valid. */
+typedef struct {
+    uint32_t lo;            /* raw offset of the oldest readable word, set by the caller through zb_fd_lo */
+    uint32_t pos;           /* raw offset of the first sample of the next symbol (start of its first pulse) */
+    uint32_t back, cn;      /* carrier offset: symbols used from before the PHR, symbols done */
+    int32_t w;              /* carrier offset as a turn per symbol, 65536 = one turn */
+    uint32_t ref;           /* average correlation of the last symbols */
+    int32_t tim;            /* timing error, accumulated */
+    uint32_t nc;            /* carrier offset: symbols wanted */
+    union {
+        struct {            /* while the carrier offset is measured: per trial offset */
+            uint32_t sum[13], last[13];
+            int32_t cr[13], ci[13];
+        } o;
+        struct {            /* after that: the phasors of the 32 chips and the offset they were made for */
+            uint32_t rot[32];
+            int32_t w;
+            uint32_t q;     /* the last quality */
+        } r;
+    } u;
+} zbs_t;
+#endif
+
 typedef struct {
     /* configuration, written by the host before a reset */
     uint32_t P;             /* half-samples per chip = sample rate in Msps (5, 10, 20) */
@@ -170,7 +195,7 @@ void zb_gap(zb_t *s, uint32_t n);
  * last zb_arm() (decimated sample m = raw 4 m .. 4 m + 3); the caller keeps them consistent with nsamp. ----
  * zb_fe:   n decimated words from 4 n contiguous raw words; sum bit 0 = 0: every 4th word, 1: mean of 4 (gain
  *          index of the first kept in both cases); sum bit 1 (ZB_FE_PAIRS): 8 n words, every sample twice;
- *          sum bit 2 (ZB_FE_MF, with bit 0): the means through [1 2 2 2 1] / 8, `h` = the last 4 means (kept by
+ *          sum bit 2 (ZB_FE_MF, with bits 0 and 1; n a multiple of 4): the means through [1 2 2 2 1] / 8, `h` = the last 4 means (kept by
  *          the caller between calls; stale after a gap, which only spoils the first 4 outputs).
  * NOTE: zb_gap(s, n) must be given the number of DECIMATED samples skipped - zb_fd_pos is computed from nsamp.
  * zb_fdec: after zb_run left state == ZB_DECODE: decode from the raw ring (word of raw offset o is
@@ -183,4 +208,7 @@ void zb_fe(uint32_t *dst, const uint32_t *src, uint32_t n, uint32_t sum, uint32_
 uint32_t zb_fdec(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t raw0, uint32_t limit);
 #define zb_fd_pos(s) ((s)->cand_left)       /* (fields of the sync search, free while a frame is decoded) */
 #define zb_fd_end(s) ((s)->hit_first)
+#ifdef ZB_SOFTDEC
+#define zb_fd_lo(s) (((zbs_t *)(void *)(s)->fbuf)->lo)  /* set it before zb_fdec, while state == ZB_DECODE */
+#endif
 #endif

@@ -158,6 +158,13 @@ static __attribute__((noinline)) void ev_put(uint32_t w)
 }
 #define EV(code, data) do { if (r->flags & 128) ev_put((uint32_t)(code) << 24 | ((data) & 0xFFFFFF)); } while (0)
 /* rcp_t.flags bits 8..15: margin added to the 192 us ACK turnaround, units of 4 us */
+/* the matched filter of zb_fe exists only where the code has room for it. ZB_USE_FEMF moves the hand-over to the decoder
+ * by the delay of that filter: set without it, no frame could be decoded (0.8 chip off) */
+#ifdef ZB_HAS_MF
+#define FE_MF ZB_FE_MF
+#else
+#define FE_MF 0
+#endif
 #define PTHR ((r->flags >> 29) * 8 + 32)      /* flags bits 29..31: detector threshold, 32 + 8 n of 128 */          /* flags bits 29..31: periodicity threshold / 16 (0 = no test) */
 #define LIVE REG(0x40342238u)                /* the receive path output right now; low 4 bits = AGC gain index */
 
@@ -396,7 +403,7 @@ void rcp_loop(void *cbp)
              * (the AGC moved), the sum only costs time there: 4.4 us per block of the search in the first bank */
             sum = ((r->flags >> 2 & 1) & ~(al & r->flags >> 25)) | pr << 1;
             if (al && alw && (r->flags & 2))
-                sum |= 1 | ZB_FE_MF;                    /* a weak capture that goes on from the call before keeps its front end */
+                sum |= 1 | FE_MF;                    /* a weak capture that goes on from the call before keeps its front end */
             z->use = pr ? use0 | 0x08000000u : use0 & ~0x08000000u;
         }   /* live burst state; slim: engine stopped, data ends there */
         z->use = (z->use & ~(ZB_USE_FESUM | ZB_USE_FEMF)) | (sum & 1) << 28 | (sum >> 2 & 1) << 26;    /* the hand-over to zb_fdec follows the copy of this run */
@@ -625,7 +632,7 @@ void rcp_loop(void *cbp)
                         al = 1, alw = !strong;
                         z->gate = !alw;
                         if (alw && (r->flags & 2))                      /* flags bit 1: see the note at zb_fe */
-                            sum |= 1 | ZB_FE_MF, z->use |= ZB_USE_FESUM | ZB_USE_FEMF;
+                            sum |= 1 | FE_MF, z->use |= ZB_USE_FESUM | (FE_MF ? ZB_USE_FEMF : 0);
                         zb_arm(z);
                         rpos = rst;
                         bidx = rpos / 4;
@@ -758,7 +765,7 @@ void rcp_loop(void *cbp)
                                  * Strong captures keep the plain pick: with the sum their sync
                                  * was not found on the chip (bench does not reproduce it; flags bit 2 then) */
                                 if (alw && (r->flags & 2))
-                                    sum |= 1 | ZB_FE_MF, z->use |= ZB_USE_FESUM | ZB_USE_FEMF;
+                                    sum |= 1 | FE_MF, z->use |= ZB_USE_FESUM | (FE_MF ? ZB_USE_FEMF : 0);
                                 zb_arm(z);
                                 rpos = rst;
                                 bidx = rpos / 4;
@@ -905,6 +912,9 @@ void rcp_loop(void *cbp)
                 const uint32_t ol = z->out_len;
                 /* a bounded step: the bank ownership must be switched within the guard time */
                 uint32_t step = zb_fd_pos(z) + 400;
+#ifdef ZB_SOFTDEC
+                zb_fd_lo(z) = lo;
+#endif
                 st = zb_fdec(z, RING, NW - 1, 0, step < lim ? step : lim);
                 if (st == ZB_DECODE && z->nsym >= 2) {
                     fend = zb_fd_end(z);

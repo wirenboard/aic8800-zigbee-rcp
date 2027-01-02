@@ -90,6 +90,8 @@ static void to_search(zb_t *s)
 
 uint32_t zb_sym(uint32_t w, const uint32_t *tmpl);
 
+static void put_symbol(zb_t *s, uint32_t bi, uint32_t best);
+
 static void symbol(zb_t *s, uint32_t w)
 {
     /* zb_tmpl[i + 8] == ~zb_tmpl[i] in 31 bits, so e[i + 8] = 31 - e[i]: 8 distances give all 16. The result is
@@ -132,6 +134,12 @@ static void symbol(zb_t *s, uint32_t w)
         s->sv_force = 0;
     }
 #endif
+    put_symbol(s, bi, best);
+}
+
+/* a decided symbol goes into the frame; e = its chip errors (or what stands for them) */
+static void put_symbol(zb_t *s, uint32_t bi, uint32_t best)
+{
     s->chip_err += best;
     s->sym_e = best;
     s->sym_i = bi;
@@ -646,18 +654,16 @@ void zb_fe(uint32_t *dst, const uint32_t *src, uint32_t n, uint32_t sum, uint32_
         h0 = h[0], h1 = h[1], h2 = h[2], h3 = h[3];
     for (; n; n--, src += 4 * st) {
         uint32_t w = src[0];
-        if (sum & 1) {
+        if (sum & ZB_FE_MF) {
+            /* (h0 + m) / 8 + (h1 + h2 + h3) / 4 = [1 2 2 2 1] / 8 in halving adds. The gain nibbles are masked only at
+             * the end: they are below the last bit of the samples */
+            const uint32_t m = shadd16(shadd16(w, src[st]), shadd16(src[2 * st], src[3 * st]));
+            const uint32_t y = shadd16(shadd16(shadd16(h0, m), h2), shadd16(h1, h3));
+            h0 = h1, h1 = h2, h2 = h3, h3 = m;
+            w = (y & ~0x000F000Fu) | (w & 0x000F000Fu);
+        } else if (sum & 1) {
             uint32_t e = shadd16(src[0], src[st]) & ~0x000F000Fu, l = shadd16(src[2 * st], src[3 * st]) & ~0x000F000Fu;
             w = ((shadd16(e, l) + 0x00080008u) & ~0x000F000Fu) | (w & 0x000F000Fu);
-            if (sum & ZB_FE_MF) {
-                /* (h0 + w) / 8 + (h1 + h2 + h3) / 4 = [1 2 2 2 1] / 8 in three halving adds; centred on h2, whose
-                 * gain index it keeps. 4 roundings down cost 1 LSB of offset: +8 of the 16-unit steps puts it back */
-                const uint32_t m = ~0x000F000Fu;
-                uint32_t a = shadd16(h0 & m, w & m), b = shadd16(h1 & m, h3 & m);
-                uint32_t y = shadd16(shadd16(a, h2 & m) & m, b) & m;
-                h0 = h1, h1 = h2, h2 = h3, h3 = w;
-                w = ((y + 0x00080008u) & m) | (h1 & 0x000F000Fu);
-            }
         }
         *dst++ = w;
     }
@@ -1341,6 +1347,10 @@ static void process_fast(zb_t *s, uint32_t P, const uint32_t *ring, uint32_t mas
 /* the fast decoder measures its timing on every ZB_FD_TKN-th symbol (a power of 2) and may step one raw sample
  * (0.1 chip) per ZB_FD_WIN measured symbols when a neighbour has ZB_FD_MIN fewer chip errors */
 
+#ifdef ZB_SOFTDEC
+#define zb_fdec zb_fdec_hard
+static
+#endif
 uint32_t zb_fdec(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t raw0, uint32_t limit)
 {
     zb5k_t *k = &s->k[0];
@@ -1369,6 +1379,11 @@ uint32_t zb_fdec(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t raw0, ui
     }
     return s->state;
 }
+
+#ifdef ZB_SOFTDEC
+#undef zb_fdec
+#include "zbsoft.c"
+#endif
 
 void zb_process(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t idx, uint32_t n)
 {

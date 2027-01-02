@@ -7,10 +7,21 @@ channel. We lose more sensitivity here than anywhere else.
 
 The mean of four samples has its zeros at 5 and 10 MHz; the [spectra](how-it-works.md#capture-bandwidth) show what it does
 to a neighbour. On recorded air it gained 9–12 dB for signals below the noise, and a filter matched to the chip pulse up
-to 3 dB more. Both are in the code (`rcpd.py --wmf`), but on the chip they made reception worse: filtering takes 4.4 µs of
-every 12.8 µs, and with many false hits the reader falls behind. `zb_fe()` needs an assembly version.
+to 3 dB more. Both are in the code (`rcpd.py --wmf`), but on the chip they made reception worse.
+
+One reason was a bug: the assembly `zb_fe()` ignored the matched filter, while the decoder still corrected for its delay and
+started 0.8 chip off. In the emulator no frame got through. That is fixed: the small layout, which has no room for the
+filter, now uses the plain mean, the others have the filter. It has not been on a stick since. The other reason remains:
+filter and search together are slower than the air, and the reader falls behind. So `--wmf` still loses more than it gains.
 
 There also seem to be two hardware notch filters in the receive path. We couldn't get them to do anything.
+
+## Soft-decision decoder
+
+`zbsoft.c` (`make LAYOUT=soft`) correlates whole symbols instead of deciding every chip. With the matched filter in front,
+half of the frames get through at 5 dB less signal than with the old decoder, on synthetic noise. It takes about 11 of the
+16 µs of a symbol, so only frames with more than 3 chip errors in the sync pattern go there. Strong frames and their ACKs
+work in the emulator; weak ones are held up by the slow search above. Never run on a stick.
 
 ## Preamble detector
 

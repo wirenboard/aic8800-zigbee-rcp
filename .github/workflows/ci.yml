@@ -26,10 +26,14 @@ jobs:
         run: make -C firmware
       - name: Build the experimental layout
         run: make -C firmware LAYOUT=big O=build-big
+      - name: Build the soft-decision layout
+        run: make -C firmware LAYOUT=soft O=build-soft
       - name: Two simulated radios
         run: python3 tests/air_selftest.py
       - name: Firmware on an emulated Cortex-M4
         run: python3 tests/emu_rcp.py n=40 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away=0.05 period=14 maxlost=0
+      - name: The same with the soft-decision layout
+        run: python3 tests/emu_rcp.py dir=../firmware/build-soft n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away=0.05 period=14 maxlost=0
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
