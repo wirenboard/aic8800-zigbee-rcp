@@ -30,6 +30,7 @@ core2_t c2;                                     /* (.bss is not cleared by anybo
 static uint32_t vec[16] __attribute__((aligned(512)));
 static zb_acq_t aq2;
 static zb_sums_t sm;
+static uint8_t gains[32];                       /* the AGC's index, one for every 128 sums of the copy */
 
 static void pause(void)
 {
@@ -90,12 +91,13 @@ static void __attribute__((noreturn)) core2_main(void)
                 continue;
             }
             if (a == 1) {
+                const uint32_t g = RING[(2 * (sm.next - 1)) & (NW - 1)] & 15;
                 DMB();
                 /* was the bank still there when the last sample was read? */
                 while (!posting())
                     ;
                 if (prun == myrun && plo != plim && (int32_t)(old.next - plo) >= 0)
-                    c2.sn = sm.next / 5;
+                    c2.sn = sm.next / 5, gains[(sm.next / 640) & 31] = (uint8_t)g;
                 else
                     sm = old;
                 continue;
@@ -104,7 +106,7 @@ static void __attribute__((noreturn)) core2_main(void)
         const uint32_t hi = 5 * c2.sn, n0 = c2.sn - (C2_NSUMS - 200), lo = 5 * ((int32_t)(n0 - c2.slo) > 0 ? n0 : c2.slo);
         const uint32_t a = zb_acq(&aq2, sm.buf, sm.mask, 0, 0, lo, hi, AQ_FLUSH | AQ_STEP);
         if (a == AQ_FOUND) {
-            c2.hrun = myrun, c2.pos = aq2.pos, c2.w = aq2.w, c2.ref = aq2.ref, c2.quality = aq2.quality;
+            c2.hrun = myrun, c2.pos = aq2.pos, c2.w = aq2.w, c2.ref = aq2.ref, c2.quality = aq2.quality, c2.gain = gains[(aq2.pos / 640) & 31];
             DMB();
             c2.hit++;
             zb_acq_reset(&aq2, (aq2.pos + 4) / 5 * 5);

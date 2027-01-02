@@ -1127,7 +1127,7 @@ void rcp_loop(void *cbp)
                 z->g_on = aq.mode;                      /* a preamble with the right template: no transmission now */
                 if (a == AQ_FOUND) {
                     z->g_on = 0;
-                    zb_fdec_start(z, aq.pos, aq.w, aq.ref, RING[(aq.pos << 1) & (NW - 1)] & 15);
+                    zb_fdec_start(z, aq.pos, aq.w, aq.ref, c2st == 1 ? c2.gain : RING[(aq.pos << 1) & (NW - 1)] & 15);
                     /* (ff1 takes the place of the event log) */
                     ffon = c2st == 1 ? 2 : !(r->flags & 128);
                     if (ffon == 1)

@@ -10,7 +10,7 @@ typedef struct {
     volatile uint32_t done;                 /* = seq once everything in [lo, lim) is searched */
     volatile uint32_t mode;                 /* not 0: a preamble was found, the SFD is being looked for */
     volatile uint32_t hit;                  /* count of sync patterns found; the last one: */
-    volatile uint32_t hrun, pos, ref, quality;
+    volatile uint32_t hrun, pos, ref, quality, gain;
     volatile int32_t w;
     volatile uint32_t srun, slo, sn;        /* C2_SUMS holds the sums [slo, sn) of that run, no more than the last C2_NSUMS */
 } core2_t;

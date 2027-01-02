@@ -345,6 +345,17 @@ ticks = (lambda: int(cyc[2] * CPI * TPC + cyc[1])) if CPI else (lambda: int(cyc[
 events = []                                                 # (tick, what, ...): engine and host events for the reports
 
 
+def unit(f):
+    """for hooks on memory: when one is called by a load or store inside an IT block, unicorn leaves the IT state set, and
+    the next block may skip its first instructions. Clear it"""
+    def g(uc, *a):
+        f(uc, *a)
+        p = uc.reg_read(UC_ARM_REG_XPSR)
+        if p & 0x0600FC00:
+            uc.reg_write(UC_ARM_REG_XPSR, p & ~0x0600FC00)
+    return g
+
+
 class Core2:
     """the spare core: same RAM, own registers; reads the ring, touches no register of the chip. It follows the first
     core in steps of about 1 us. core2=nostart: stays in reset; core2=hang: stops for good after half of the run"""
@@ -357,7 +368,7 @@ class Core2:
         c.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
         c.mem_map_ptr(0x100000, 0x100000, UC_PROT_ALL, ctypes.addressof(ram))
         c.hook_add(UC_HOOK_BLOCK, self.block)
-        c.hook_add(UC_HOOK_MEM_READ, self.read, begin=RING, end=RING + 4 * NW - 1)
+        c.hook_add(UC_HOOK_MEM_READ, unit(self.read), begin=RING, end=RING + 4 * NW - 1)
 
     def block(self, uc, addr, size, d):
         if self.t >= self.goal:
@@ -531,13 +542,13 @@ def on_read(uc, acc, addr, size, value, d):
 
 
 u.hook_add(UC_HOOK_BLOCK, on_block)
-u.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=CTL, end=CTL + 3)
+u.hook_add(UC_HOOK_MEM_WRITE, unit(on_write), begin=CTL, end=CTL + 3)
 for a in (0x40500128, 0x4050012C):
-    u.hook_add(UC_HOOK_MEM_WRITE, on_reset, begin=a, end=a + 3)
+    u.hook_add(UC_HOOK_MEM_WRITE, unit(on_reset), begin=a, end=a + 3)
 for a in (TICKS, LIVE, PTR):
-    u.hook_add(UC_HOOK_MEM_READ, on_read, begin=a, end=a + 3)
-u.hook_add(UC_HOOK_MEM_READ, on_read, begin=PEND, end=PEND + 7)
-u.hook_add(UC_HOOK_MEM_READ, on_read, begin=RING, end=RING + 4 * NW - 1)
+    u.hook_add(UC_HOOK_MEM_READ, unit(on_read), begin=a, end=a + 3)
+u.hook_add(UC_HOOK_MEM_READ, unit(on_read), begin=PEND, end=PEND + 7)
+u.hook_add(UC_HOOK_MEM_READ, unit(on_read), begin=RING, end=RING + 4 * NW - 1)
 
 # ------------------------------------------------ the host ------------------------------------------------
 zb = dict(P=5, max_err=18, out=OUT + 64, out_cap=OUTCAP - 64, gate=1, gmax=12, kthr=4, use=0x15 | 0x20000000,

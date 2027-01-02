@@ -25,7 +25,7 @@ In `make LAYOUT=soft`, which has never run on a stick:
 - `core2.c` runs the search on the [spare core](#spare-core), on everything that is recorded (`rcpd.py --core2`).
 
 On synthetic noise half of the frames get through at about 5 dB less signal than with the old search and the soft decoder.
-In the emulator the whole firmware receives 30 of 32 frames at -2 dB and 22 of 32 at -4 dB in the 2 MHz of the channel,
+In the emulator the whole firmware receives 30 of 32 frames at -2 dB and 53 of 104 at -4 dB in the 2 MHz of the channel,
 40 octets each, with the ACK in time. The small layout gets none at 6 dB.
 
 `--wmf` without `--core2` does the search on the first core. That works in the emulator at 1.3 cycles per instruction and
