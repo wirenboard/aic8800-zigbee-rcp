@@ -129,6 +129,10 @@ void zb_txframe(const uint32_t *w, uint32_t nsym, uint32_t delay, uint32_t settl
  * Transmission of host frames: optional CSMA-CA, then the frame; with the ACK-request bit the loop waits for the
  * ACK and retries. Everything the host needs is left in the output buffer (records) and in rcp_t. */
 #include "stub.h"
+#ifdef ZB_ACQ
+#include "zbacq.h"
+#include "core2.h"
+#endif
 
 #define DCTL REG(0x40342004u)
 #define DPTR REG(0x40342228u)
@@ -146,7 +150,8 @@ void zb_txframe(const uint32_t *w, uint32_t nsym, uint32_t delay, uint32_t settl
 /* event log for debugging (rcp_t.flags bit 7): 1536 entries {timer, code << 24 | data} at 0x19B000, index in
  * 0x19AFFC. Codes: 1 aligned capture starts, 3 no sync in it, 4 burst-end stop, 5 frame decoded (sequence |
  * aligned << 8 | length << 16), 6 ACK sent, 7 transmission (sequence | status << 8 after it), 9 call enters
- * (1 = resumed), 10 call returns (1 = engine left running), 11 engine started unaligned */
+ * (1 = resumed), 10 call returns (1 = engine left running), 11 engine started unaligned, 16 sync found by zb_acq (quality |
+ * carrier offset << 12), 17 the spare core has stopped */
 #define EVN 1536u
 #define EVFRZ (*(volatile uint32_t *)0x19AFF4u)     /* debug (flags bit 28): 0xFFFFFFFF = the log is frozen */
 static __attribute__((noinline)) void ev_put(uint32_t w)
@@ -293,6 +298,30 @@ void rcp_loop(void *cbp)
     /* per engine run: pr = paired words (flags bit 3, or a run aligned to a burst onset) */
     uint32_t pr = r->flags >> 3 & 1, BANKR = pr ? BANK / 2 : BANK, GUARDR = (c->arg[3] >> 8 & 0xFFFF) ? (c->arg[3] >> 8 & 0xFFFF) : (pr ? 1200 : GUARD);
     static uint32_t mfh[4];        /* zb_fe's matched filter: the last 4 means */
+#ifdef ZB_ACQ
+    static zb_acq_t aq;            /* the preamble search (zbacq.c). It outlives a call, as the recorder does */
+    static uint32_t ffon;          /* the samples of the frame being decoded come from: 0 the recorder's ring, 1 ff1, 2 the other core's copy */
+    static zb_sums_t ff1;
+    uint32_t sbusy = 0;            /* it has samples to work on: no time for the detector now */
+    /* flags bit 1, here: every bank is searched, not only what the detector of live samples points at. That one looks at
+     * 6 to 8 single samples in a symbol and is blind below about 0 dB (in 20 MHz) */
+    const uint32_t scan = r->flags >> 1 & 1;
+    /* flags bit 6, with bit 1: the spare core does the searching (core2.c). c2st: 0 not started, 1 runs, 2 failed: this core
+     * searches, until the bit is taken back. In .data: 0 after every installation of the stub */
+    static uint32_t c2st __attribute__((section(".data"))) = 0;
+    static uint32_t crun, chit, cbeat, cmin;    /* recorder runs, hits seen, the other core's count, end of the last frame */
+    const uint32_t want2 = scan && (r->flags & 64) && (r->flags >> 28 & 1);
+    if (want2 && !c2st)
+        c2st = c2_start() ? 1 : 2, crun = chit = cbeat = 0;
+    else if (!want2 && c2st) {
+        c2_kill();
+        c2st = 0;
+    }
+#define RING_OFF() do { if (c2st == 1) c2_post(crun, c2.lim, c2.lim); } while (0)    /* the other core leaves the ring alone */
+#else
+#define RING_OFF()
+    enum { sbusy = 0 };
+#endif
     uint32_t base = c->arg[1], sum = (r->flags >> 2 & 1) | pr << 1, aligned = 0, armed = 0, gcand = 15, tcand = 0;
     const uint32_t tstart = TICKS, use0 = z->use;
     uint32_t maxt = c->arg[0], ling = 0;
@@ -433,10 +462,17 @@ void rcp_loop(void *cbp)
                 slim = (t0 - ts) / TPW + POFF - 16;     /* pointer = ticks at the stop write / TPW + POFF */
             }
         } else {
+            RING_OFF();
             DCTL = 0;
             DCTL = ctl = base | 0x100;
             ts = TICKS, k = 0, both = 0, rpos = 0, bidx = 0, fresh = 1;
             zb_arm(z);
+#ifdef ZB_ACQ
+            zb_acq_reset(&aq, 0);
+            cmin = 0;
+            if (c2st == 1)
+                c2_post(++crun, 0, 0);
+#endif
             r->stat[6]++;
             armed = 0;
             gcand = 99;                                 /* (the time base has just changed) */
@@ -483,6 +519,7 @@ void rcp_loop(void *cbp)
                     ctl = 0;
                     res[1] = k | both << 8 | (slim != 0) << 9;
                     EV(7, r->tx_psdu[2] | 0xFF00);
+                    RING_OFF();
                     zb_txframe(r->txw, txnsym, 18, 0, 408, res + 4);
                     EV(7, r->tx_psdu[2]);
                     r->stat[2]++;
@@ -520,6 +557,7 @@ void rcp_loop(void *cbp)
                          * miss it: the reader is done with a bank later than that, and after 1.5 ms the call left
                          * the hard way, with the engine stopped for the 1.4 ms of reading the ring - a frame
                          * that began then was acknowledged 0.5 ms late) */
+                        RING_OFF();
                         DCTL = base | 0x300;
                         c->left = ts;
                         c->mask = k;
@@ -559,7 +597,7 @@ void rcp_loop(void *cbp)
                     r->tx_status = ST_DONE | 17;
                 }
             }
-            if (!slim && (r->flags & 32)) {
+            if (!slim && !sbusy && (r->flags & 32)) {
                 uint32_t lv = LIVE, g = lv & 15;
 #ifdef DET2
                 if (!al && det) {
@@ -848,7 +886,11 @@ void rcp_loop(void *cbp)
                         /* (a capture of the detector is a preamble already, and its time runs from the
                          * hit, 20-60 us into the frame: with 480 us there the 512 us of a Beacon Request were
                          * "too short" - a quarter of them dropped, joins failed) */
-                        if (bq - cst < ((cst || txstate == 2 || (r->flags & 1)) ? US(240) : US(480))) {
+                        if (
+#ifdef ZB_ACQ
+                            !scan &&                    /* (the search may be in the middle of this very frame) */
+#endif
+                            bq - cst < ((cst || txstate == 2 || (r->flags & 1)) ? US(240) : US(480))) {
                             r->dbg[1]++;
                             EV(2, (bq - cst) / 60);
                             ctl = 0;
@@ -880,6 +922,7 @@ void rcp_loop(void *cbp)
                 ;
             else if (!both) {
                 if ((int32_t)(now - (bnd - GUARDR * TPW)) >= 0) {
+                    RING_OFF();
                     DCTL = ctl = base | 0x300;
                     both = 1;
                 }
@@ -887,9 +930,45 @@ void rcp_loop(void *cbp)
                 k++;
                 DCTL = ctl = base | ((k & 1) ? 0x200 : 0x100);
                 both = 0;
+#ifdef ZB_ACQ
+                if (c2st == 1) {
+                    if (c2.beat == cbeat) {             /* not a step in a whole bank: it has died */
+                        c2_kill();
+                        c2st = 2;
+                        ffon = 0;
+                        zb_acq_reset(&aq, k * BANKR - BANKR);
+                        r->dbg[2] += 0x10000;
+                        EV(17, k);
+                    }
+                    cbeat = c2.beat;
+                }
+#endif
             }
+#ifdef ZB_ACQ
+            sbusy = 0;
+#endif
+#ifdef ZB_ACQ
+            /* a frame that began with zb_acq, recorder running: its samples go through a buffer, which is decoded in the time
+             * in which no bank is readable, too. (It takes the place of the event log.) */
+            if (c2st == 1 && !both && k && !slim)
+                c2_post(crun, k * BANKR - BANKR, k * BANKR);
+            const uint32_t ff = !slim && z->state == ZB_DECODE ? ffon : 0;
+            uint32_t fready = 0, fgone = 0;
+            if (ff) {
+                const uint32_t i = zb_sums_at(z), n = ff == 2 ? c2.sn : ff1.next / 5;
+                fready = (int32_t)(n - i) >= ZB_SUMS_TAIL;
+                if (ff == 2)
+                    fgone = (int32_t)(i - c2.slo) < 0 || (int32_t)(n - i) + 200 > (int32_t)C2_NSUMS;
+            }
+            if (ff && (both || !k) && !fready)
+                continue;
+            if (!ff)
+#endif
             if (!slim && (both || !k))
                 continue;
+#ifdef ZB_ACQ
+            if (!scan)
+#endif
             if (det && !al && !slim) {                  /* the preamble detector is at work: nothing to read */
                 rpos = k * BANKR;
                 bidx = rpos / 4;
@@ -900,7 +979,19 @@ void rcp_loop(void *cbp)
             const uint32_t lim = slim ? slim : k * BANKR, lo = slim ? (slim > (NW >> pr) - 512 ? slim - ((NW >> pr) - 512) : 0) : k * BANKR - BANKR;   /* (pairs: the ring holds NW / 2 samples) */
             if (z->state == ZB_DECODE) {
                 uint32_t st = ZB_DECODE, stopped = slim != 0, fend = 0;
+#ifdef ZB_ACQ
+                if (ff == 1 && !both && k) {
+                    const uint32_t a = zb_sums_fill(&ff1, RING, NW - 1, 2, lo, lim, ff1.mask + 1 - ZB_SUMS_TAIL - (ff1.next / 5 - zb_sums_at(z)));
+                    if (a == 1)
+                        continue;
+                    fgone = a == 2;
+                }
+                if (ff && !fgone && !fready)
+                    continue;
+                if (ff ? fgone : zb_fd_pos(z) + 8 < lo) {
+#else
                 if (zb_fd_pos(z) + 8 < lo) {
+#endif
                     res[7]++;
                     zb_gap(z, lo / 4 - bidx);           /* the decoder fell a whole bank behind: the frame is lost */
                     st = ZB_SEARCH;
@@ -914,6 +1005,11 @@ void rcp_loop(void *cbp)
                 uint32_t step = zb_fd_pos(z) + 400;
 #ifdef ZB_SOFTDEC
                 zb_fd_lo(z) = lo;
+#endif
+#ifdef ZB_ACQ
+                if (ff)
+                    st = ff == 2 ? zb_fdec_sums(z, C2_SUMS, C2_NSUMS - 1) : zb_fdec_sums(z, ff1.buf, ff1.mask);
+                else
 #endif
                 st = zb_fdec(z, RING, NW - 1, 0, step < lim ? step : lim);
                 if (st == ZB_DECODE && z->nsym >= 2) {
@@ -973,6 +1069,7 @@ void rcp_loop(void *cbp)
                             /* a frame read from the ring after a late return may be milliseconds old: the sender
                              * has stopped waiting 864 us after its frame and may be retransmitting. No ACK then */
                             if ((int32_t)(TICKS - tack) < (int32_t)US(700)) {
+                                RING_OFF();
                                 zb_txframe(r->ackw, n, 18, 0, 408, res);
                                 EV(6, rec->psdu[2] | (lat > 0 ? lat : 0) << 8);
                                 r->stat[0]++;
@@ -991,6 +1088,9 @@ void rcp_loop(void *cbp)
                 }
                 if (stopped)
                     break;                              /* restart the engine */
+#ifdef ZB_ACQ
+                cmin = fend;
+#endif
                 rpos = (fend + 255) & ~255u;            /* go on searching after the frame */
                 if (rpos < lo)
                     rpos = (lo + 255) & ~255u;
@@ -999,6 +1099,61 @@ void rcp_loop(void *cbp)
                 fresh = 1;
                 continue;
             }
+#ifdef ZB_ACQ
+            const uint32_t acq = pr && det;
+            if (acq) {
+                /* whole symbols are added up (zbacq.c) instead of looking for the chips of the sync pattern one by one. In
+                 * pieces short enough for the bank ownership above */
+                if (fresh) {
+                    if (!scan || (int32_t)(rpos - aq.at) > 0)
+                        zb_acq_reset(&aq, rpos);
+                    fresh = 0;
+                }
+                uint32_t a;
+                if (c2st == 1) {
+                    if (slim)
+                        c2_post(crun, lo, lim);
+                    const uint32_t dn2 = c2.done == c2.seq, h = c2.hit;     /* (in this order) */
+                    a = dn2 ? AQ_MORE : AQ_BUSY;
+                    aq.at = lim, aq.mode = c2.mode;
+                    if (h != chit) {
+                        chit = h;
+                        a = AQ_BUSY;
+                        if (c2.hrun == crun && (int32_t)(c2.pos - cmin) >= 0)
+                            a = AQ_FOUND, aq.pos = c2.pos, aq.w = c2.w, aq.ref = c2.ref, aq.quality = c2.quality;
+                    }
+                } else
+                    a = zb_acq(&aq, RING, NW - 1, 0, 2, lo, lim, AQ_FLUSH | AQ_STEP);
+                z->g_on = aq.mode;                      /* a preamble with the right template: no transmission now */
+                if (a == AQ_FOUND) {
+                    z->g_on = 0;
+                    zb_fdec_start(z, aq.pos, aq.w, aq.ref, RING[(aq.pos << 1) & (NW - 1)] & 15);
+                    /* (ff1 takes the place of the event log) */
+                    ffon = c2st == 1 ? 2 : !(r->flags & 128);
+                    if (ffon == 1)
+                        ff1.buf = (uint32_t *)0x19B000u, ff1.mask = 2047, ff1.next = 5 * zb_sums_at(z);
+                    EV(16, aq.quality | (aq.w >> 4 & 0xFFF) << 12);
+                    zb_acq_reset(&aq, aq.pos);
+                    if (!al)
+                        al = alw = 1, rst = aq.pos, cst = aq.pos * TPW | 1, r->dbg[0]++;
+                    continue;
+                }
+                if (a == AQ_MORE && slim)
+                    break;                              /* the backlog is done: restart the engine */
+                if (!al) {
+                    sbusy = a == AQ_BUSY && c2st != 1;
+                    rpos = a == AQ_BUSY ? lo : k * BANKR;      /* (a call ends when the bank is done) */
+                    continue;
+                }
+                if (a == AQ_BUSY || aq.mode || (int32_t)(aq.at - rst) < 10240)
+                    continue;
+                if (scan) {                             /* nothing there: on with the next bank, the recorder is still running */
+                    al = alw = 0;
+                    continue;
+                }
+                rpos = rst + 10240u;                    /* nothing in 0.5 ms: give up, below */
+            } else
+#endif
             if (rpos < lo) {                             /* behind by more than a bank: that part is gone */
                 EV(14, (lo - rpos) / 256);
                 res[5] += (lo - rpos) / 256;
@@ -1008,7 +1163,11 @@ void rcp_loop(void *cbp)
                 bidx = rpos / 4;
                 fresh = 1;
             }
-            if (rpos + 256 > lim) {
+            if (
+#ifdef ZB_ACQ
+                !acq &&
+#endif
+                rpos + 256 > lim) {
                 if (slim)
                     break;                              /* the backlog is done: restart the engine */
                 continue;
@@ -1075,6 +1234,7 @@ void rcp_loop(void *cbp)
         }
     }
 out:
+    RING_OFF();
     if (r->flags & 0x8000000) EV(10, (r->tx_status >> 31) << 8 | z->nframes << 16);
     z->use = use0;
     if (ctl)

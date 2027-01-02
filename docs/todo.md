@@ -18,10 +18,21 @@ There also seem to be two hardware notch filters in the receive path. We couldn'
 
 ## Soft-decision decoder
 
-`zbsoft.c` (`make LAYOUT=soft`) correlates whole symbols instead of deciding every chip. With the matched filter in front,
-half of the frames get through at 5 dB less signal than with the old decoder, on synthetic noise. It takes about 11 of the
-16 µs of a symbol, so only frames with more than 3 chip errors in the sync pattern go there. Strong frames and their ACKs
-work in the emulator; weak ones are held up by the slow search above. Never run on a stick.
+In `make LAYOUT=soft`, which has never run on a stick:
+
+- `zbacq.c` finds the preamble, the timing and the carrier offset by adding up whole symbols, and then looks for the SFD.
+- `zbsoft.c` decodes by correlating whole symbols instead of deciding every chip.
+- `core2.c` runs the search on the [spare core](#spare-core), on everything that is recorded (`rcpd.py --core2`).
+
+On synthetic noise half of the frames get through at about 5 dB less signal than with the old search and the soft decoder.
+In the emulator the whole firmware receives 30 of 32 frames at -2 dB and 22 of 32 at -4 dB in the 2 MHz of the channel,
+40 octets each, with the ACK in time. The small layout gets none at 6 dB.
+
+`--wmf` without `--core2` does the search on the first core. That works in the emulator at 1.3 cycles per instruction and
+fails at 1.6. With the spare core 1.6 is no problem and about 2 is the limit.
+
+Next: list decoding (on the bench another 1 dB), a filter for narrow emitters inside the channel, and the sum of a frame
+and its retransmission.
 
 ## Preamble detector
 
@@ -42,7 +53,10 @@ one of our own to run; one that suits 802.15.4 still has to be written.
 ## Spare core
 
 The chip has three Cortex-M4 cores: Wi-Fi, Bluetooth and one that the vendor's firmware does not use. The third one sees the
-same RAM and radio registers. We have started it and read the ring with it at 20 Msps, but not for Zigbee.
+same RAM and radio registers. We have started it and read the ring with it at 20 Msps. `core2.c` searches for preambles with
+it, so far only in the emulator. What has to be checked on a stick: that it starts from there, how much the two cores slow
+each other down when both read RAM, and that bit 6 of `0x40500128` puts it back into reset (taken over from the Bluetooth
+core). If it does not start or stops, the first core does the search.
 
 With the MAC loop there, the vendor's firmware could keep running normally, and the first core would have time for the filter.
 It is not clear whether USB traffic would still disturb the transmit loop, since the cores share the RAM.

@@ -34,6 +34,13 @@ jobs:
         run: python3 tests/emu_rcp.py n=40 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away=0.05 period=14 maxlost=0
       - name: The same with the soft-decision layout
         run: python3 tests/emu_rcp.py dir=../firmware/build-soft n=20 flags=0xF0000020 pskip=11 len=12-127 host=4-7 away=0.05 period=14 maxlost=0
+      - name: Strong and weak frames, searched by the spare core
+        run: |
+          emu="python3 tests/emu_rcp.py dir=../firmware/build-soft flags=0xF0000062 pskip=11 host=4-7 away=0.05"
+          $emu n=12 len=12-127 period=14 maxlost=0 & a=$!
+          $emu n=14 len=40 period=6 snr=2 seed=34 cpi=1.6 maxlost=1 & b=$!
+          $emu n=14 len=40 period=6 snr=2 seed=34 core2=hang maxlost=1 & c=$!
+          wait $a && wait $b && wait $c
       - uses: actions/upload-artifact@v7
         with:
           name: firmware

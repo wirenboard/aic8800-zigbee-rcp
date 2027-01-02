@@ -1349,7 +1349,7 @@ static void process_fast(zb_t *s, uint32_t P, const uint32_t *ring, uint32_t mas
 
 #ifdef ZB_SOFTDEC
 #define zb_fdec zb_fdec_hard
-static
+static __attribute__((unused))
 #endif
 uint32_t zb_fdec(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t raw0, uint32_t limit)
 {

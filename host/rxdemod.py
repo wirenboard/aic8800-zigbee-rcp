@@ -66,6 +66,7 @@ def chained(d):
 
 def install(d):
     cur = d.r32(HOOK)
+    was = cur & ~0xFF
     if cur == (BASE | 1):                       # re-install: take the hook out first
         cur = chained(d)
         d.w32(HOOK, cur)
@@ -83,6 +84,8 @@ def install(d):
         print("stub of the other layout at %06x taken out" % ob)
     b = stub_bytes()
     assert len(b) <= LAY["cb"]
+    if LAY.get("core2") or was == 0x165800:     # the spare core may be running the code that is replaced now: into reset
+        d.w32(0x40500128, 0x40)
     for i in range(0, len(b), 4):
         d.w32(BASE + i, struct.unpack_from("<I", b, i)[0])
     back = d.block_read(BASE, len(b))

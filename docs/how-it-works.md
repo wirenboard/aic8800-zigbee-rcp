@@ -227,6 +227,9 @@ one build of the vendor's firmware, so the loader checks its SHA-256.
 | `0x19A000–0x19DFFF` | MAC state and event log |
 | `0x1DA000–0x1DEFFF` | our code, its control block and the output buffer |
 
+The experimental layouts put the code at `0x165800–0x16FFFF` instead. In the soft one the spare core keeps its copy of the
+samples and its stack at `0x1DA000`.
+
 ## Emulator
 
 `tests/emu_rcp.py` runs the built firmware on an emulated Cortex-M4 with models of the recorder, the timer, the AGC and the host.

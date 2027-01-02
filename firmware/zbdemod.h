@@ -72,18 +72,18 @@ typedef struct {
     uint32_t pos;           /* raw offset of the first sample of the next symbol (start of its first pulse) */
     uint32_t back, cn;      /* carrier offset: symbols used from before the PHR, symbols done */
     int32_t w;              /* carrier offset as a turn per symbol, 65536 = one turn */
-    uint32_t ref;           /* average correlation of the last symbols */
-    int32_t tim;            /* timing error, accumulated */
+    uint32_t ref;           /* the carrier phase is known */
     uint32_t nc;            /* carrier offset: symbols wanted */
     union {
         struct {            /* while the carrier offset is measured: per trial offset */
             uint32_t sum[13], last[13];
             int32_t cr[13], ci[13];
         } o;
-        struct {            /* after that: the phasors of the 32 chips and the offset they were made for */
-            uint32_t rot[32];
-            int32_t w;
+        struct {            /* after that */
+            uint32_t ph;    /* carrier phase at the first chip of the next symbol, 2^32 = one turn */
             uint32_t q;     /* the last quality */
+            int32_t tau;    /* timing error left after the last step, 1/256 sample */
+            uint32_t have;  /* samples of the next symbol already copied out of the ring */
         } r;
     } u;
 } zbs_t;
@@ -209,6 +209,16 @@ uint32_t zb_fdec(zb_t *s, const uint32_t *ring, uint32_t mask, uint32_t raw0, ui
 #define zb_fd_pos(s) ((s)->cand_left)       /* (fields of the sync search, free while a frame is decoded) */
 #define zb_fd_end(s) ((s)->hit_first)
 #ifdef ZB_SOFTDEC
+void zb_fdec_start(zb_t *s, uint32_t pos, int32_t w, uint32_t ref, uint32_t gain);   /* instead of a sync from zb_run */
+/* samples as sums of 5 in a ring of their own (zbsoft.c). Sum n = the raw samples 5 n .. 5 n + 4 of the recorder run, at
+ * buf[n & mask]; the first ZB_SUMS_TAIL words are repeated behind the end, so that a symbol never wraps */
+#define ZB_SUMS_TAIL 66
+typedef struct {
+    uint32_t *buf, mask, next, acc;     /* mask + 1 + ZB_SUMS_TAIL words; next raw sample; the sum under way */
+} zb_sums_t;
+uint32_t zb_sums_fill(zb_sums_t *f, const uint32_t *ring, uint32_t mask, uint32_t st, uint32_t lo, uint32_t lim, uint32_t room);
+#define zb_sums_at(s) ((zb_fd_pos(s) + 2) / 5)
+uint32_t zb_fdec_sums(zb_t *s, const uint32_t *buf, uint32_t mask);
 #define zb_fd_lo(s) (((zbs_t *)(void *)(s)->fbuf)->lo)  /* set it before zb_fdec, while state == ZB_DECODE */
 #endif
 #endif

@@ -41,12 +41,14 @@ around each of them, and the time from the end of every frame to the first chip 
          frame; snr = signal / noise in the 2 MHz channel, dB (= the ratio over the full 20 MHz band + 10 dB).
          Such frames do not move the AGC: with flags=32 they are received by the 20 Msps reader, not by an
          aligned capture. Front-end comparison: flags=0 against flags=4 (rcp_t.flags bit 2)
+ core2   ok (default), nostart, hang: how the spare core behaves (flags bits 1 and 6 use it);  cpi2: its cycles per
+         instruction (default: cpi)
  maxlost exit with status 1 if more frames than this were lost, or if the ACKs are missing or late (for CI)
  dump=f  write 30 ms of the air (20 Msps words) to f and exit (for host20)
 The numbers at the end: frames received / lost, engine (re)starts, reads of an engine-owned bank, engine words
 that fell into a CPU-owned bank, counters of rcp_t, ACK timing.
 Needs numpy, unicorn and arm-none-eabi-objdump / nm.  About 30 x slower than real time."""
-import bisect, json, os, re, struct, subprocess, sys
+import bisect, ctypes, json, os, re, struct, subprocess, sys
 import numpy as np
 from unicorn import *
 from unicorn.arm_const import *
@@ -294,7 +296,8 @@ for l in subprocess.run(["arm-none-eabi-objdump", "-d", ELF], capture_output=Tru
 
 u = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
 u.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
-u.mem_map(0x100000, 0x100000)
+ram = (ctypes.c_uint8 * 0x100000)()                         # one RAM for both cores
+u.mem_map_ptr(0x100000, 0x100000, UC_PROT_ALL, ctypes.addressof(ram))
 u.mem_map(0x40300000, 0x100000)
 u.mem_map(0x40500000, 0x1000)
 u.mem_map(0xE0000000, 0x10000)
@@ -322,6 +325,8 @@ def on_block(uc, addr, size, d):
     cyc[0] += v[0] + (2 if prev_end[0] != addr else 0)
     cyc[2] += v[1]
     prev_end[0] = addr + size
+    if C2.on and ticks() - C2.t > 60:
+        C2.run(ticks())
     if addr in TRACE:                                       # trace=zb_run,zb_fdec,...: entry time and arguments
         sp = uc.reg_read(UC_ARM_REG_SP)
         print("T %.1f us %s r1=%x r2=%x r3=%d sp0=%d state=%d nsamp=%d fd_pos=%d" % (
@@ -338,6 +343,58 @@ def on_block(uc, addr, size, d):
 CPI = float(kw.get("cpi", 1.3))                             # 0: the cycle model of emu_core.py (about 1.6 per instruction)
 ticks = (lambda: int(cyc[2] * CPI * TPC + cyc[1])) if CPI else (lambda: int(cyc[0] * TPC + cyc[1]))
 events = []                                                 # (tick, what, ...): engine and host events for the reports
+
+
+class Core2:
+    """the spare core: same RAM, own registers; reads the ring, touches no register of the chip. It follows the first
+    core in steps of about 1 us. core2=nostart: stays in reset; core2=hang: stops for good after half of the run"""
+    def __init__(self):
+        self.on = False
+        self.t = self.pc = self.starts = self.viol = self.ins = self.idle = 0
+        self.mode = kw.get("core2", "ok")
+        self.cpi = float(kw.get("cpi2", CPI or 1.6))
+        c = self.u = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+        c.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
+        c.mem_map_ptr(0x100000, 0x100000, UC_PROT_ALL, ctypes.addressof(ram))
+        c.hook_add(UC_HOOK_BLOCK, self.block)
+        c.hook_add(UC_HOOK_MEM_READ, self.read, begin=RING, end=RING + 4 * NW - 1)
+
+    def block(self, uc, addr, size, d):
+        if self.t >= self.goal:
+            self.pc = addr | 1
+            uc.emu_stop()
+            return
+        v = bcost.get(addr)
+        if v is None:
+            a, c, k = addr, 0, 0
+            while a < addr + size and a in ins:
+                c += ins[a][1]; k += 1; a += ins[a][0]
+            v = bcost[addr] = (c, k)
+        self.ins += v[1]
+        self.t += v[1] * self.cpi * TPC
+
+    def read(self, uc, acc, addr, size, value, d):
+        if E.active and E.ctl & (0x100 << ((addr - RING) >> 16)):
+            self.viol += 1
+
+    def reset(self, on):
+        if on and not self.on and self.mode != "nostart":
+            sp, pc = struct.unpack("<2I", u.mem_read(r32(0x40500048), 8))
+            self.u.reg_write(UC_ARM_REG_SP, sp)
+            self.pc, self.t, self.on = pc, ticks(), True
+            self.starts += 1
+        elif not on:
+            self.on = False
+
+    def run(self, t):
+        if self.mode == "hang" and t > TOTAL * 30e3:                # (TOTAL in ms, 60 ticks per us)
+            self.on = False
+            return
+        self.goal = t
+        self.u.emu_start(self.pc, 0)
+
+
+C2 = Core2()
 
 
 class Engine:
@@ -449,6 +506,11 @@ class Engine:
 E = Engine()
 
 
+def on_reset(uc, acc, addr, size, value, d):
+    if value & 0x40:
+        C2.reset(addr == 0x4050012C)
+
+
 def on_write(uc, acc, addr, size, value, d):
     E.write_ctl(value & 0xFFFFFFFF)
 
@@ -470,6 +532,8 @@ def on_read(uc, acc, addr, size, value, d):
 
 u.hook_add(UC_HOOK_BLOCK, on_block)
 u.hook_add(UC_HOOK_MEM_WRITE, on_write, begin=CTL, end=CTL + 3)
+for a in (0x40500128, 0x4050012C):
+    u.hook_add(UC_HOOK_MEM_WRITE, on_reset, begin=a, end=a + 3)
 for a in (TICKS, LIVE, PTR):
     u.hook_add(UC_HOOK_MEM_READ, on_read, begin=a, end=a + 3)
 u.hook_add(UC_HOOK_MEM_READ, on_read, begin=PEND, end=PEND + 7)
@@ -644,6 +708,8 @@ if acks:
     print("  ACK first chip after the frame end, us: n %d min %.0f median %.0f max %.0f (wanted %d; late > %d: %d)" % (
         len(acks), acks[0], acks[len(acks) // 2], acks[-1], want, 192 + 320, sum(1 for a in acks if a > 192 + 320)))
 print("  simulated %.1f ms, %.0f M instructions, %.2f cycles per instruction" % (ticks() / US / 1e3, cyc[2] / 1e6, cyc[0] / max(1, cyc[2])))
+if C2.starts:
+    print("  spare core: starts %d, running at the end %d, %.0f M instructions, its reads of an engine-owned bank %d" % (C2.starts, C2.on, C2.ins / 1e6, C2.viol))
 if "json" in kw:
     json.dump(dict(frames=[dict(i=f["i"], n0=f["n0"], n1=f["n1"], got=f["got"], ack=f["ack"], len=len(f["psdu"])) for f in frames],
                    stat=stat, dbg=dbg, starts=E.starts, viol_r=E.viol_r, viol_w=E.viol_w), open(kw["json"], "w"))
